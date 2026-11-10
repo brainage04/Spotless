@@ -109,7 +109,7 @@ class LibraryRepository(
     private val downloadStore
         get() = DownloadStore(root)
 
-    fun hasAccess(): Boolean = Environment.isExternalStorageManager()
+    fun hasAccess(): Boolean = settings.benchMode || Environment.isExternalStorageManager()
 
     /**
      * The track at the library-relative [path], or null when [path] does not name an audio file inside the library (absolute, `..` or

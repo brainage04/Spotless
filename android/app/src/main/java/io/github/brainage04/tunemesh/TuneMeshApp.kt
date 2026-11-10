@@ -20,6 +20,15 @@ class TuneMeshApp : Application() {
         // The first text layout loads the system font from storage, which took up to 160 ms of the first screen's frame on the
         // emulator; this loads it while the activity starts.
         Thread({ Paint().measureText("TuneMesh") }, "font-warmup").start()
+        // THROWAWAY (phone benchmark): the .bench copy may be asked to generate its library instead of starting.
+        if (settings.benchMode &&
+            runCatching {
+                    Class.forName("io.github.brainage04.tunemesh.BenchGenerator").getMethod("maybeGenerate", Application::class.java).invoke(null, this)
+                        as Boolean
+                }
+                .getOrDefault(false)
+        )
+            return
         repository.start()
     }
 }

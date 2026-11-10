@@ -11,8 +11,11 @@ import java.io.File
 class AppSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** THROWAWAY (phone benchmark): the `.bench` copy reads a generated library in its own storage, never the real one. */
+    val benchMode: Boolean = context.packageName.endsWith(".bench")
+
     var libraryRoot: File
-        get() = File(prefs.getString(KEY_ROOT, null) ?: defaultRoot().absolutePath)
+        get() = if (benchMode) File(context.filesDir, "bench-library") else File(prefs.getString(KEY_ROOT, null) ?: defaultRoot().absolutePath)
         set(value) = prefs.edit().putString(KEY_ROOT, value.absolutePath).apply()
 
     /** Whether the onboarding's Syncthing step was finished or skipped; Settings can open it again. */

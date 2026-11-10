@@ -1,3 +1,5 @@
+@file:OptIn(androidx.benchmark.ExperimentalBenchmarkConfigApi::class, androidx.benchmark.perfetto.ExperimentalPerfettoCaptureApi::class)
+
 package io.github.brainage04.tunemesh.baselineprofile
 
 import androidx.benchmark.macro.BaselineProfileMode
@@ -53,7 +55,7 @@ class HostileLibraryBenchmark {
                 tab("Search")
             }
         ) {
-            searchFor("One Album")
+            searchFor(ALBUM_QUERY)
         }
 
     @Test
@@ -61,11 +63,11 @@ class HostileLibraryBenchmark {
         measure(
             setup = {
                 openApp()
-                searchFor("One Album")
+                searchFor(ALBUM_QUERY)
                 waitUntilIdle()
             }
         ) {
-            openSearchResult("One Album")
+            openSearchResult(ALBUM_QUERY)
             device.waitFor(By.textStartsWith("Album • "))
             fling(3)
         }
@@ -75,11 +77,11 @@ class HostileLibraryBenchmark {
         measure(
             setup = {
                 openApp()
-                searchFor("Big 00")
+                searchFor(PLAYLIST_QUERY)
                 waitUntilIdle()
             }
         ) {
-            openSearchResult("Big 00")
+            openSearchResult(PLAYLIST_QUERY)
             device.waitFor(By.text("Edit order"))
             fling(3)
         }
@@ -121,12 +123,42 @@ class HostileLibraryBenchmark {
             compilationMode = CompilationMode.Partial(BaselineProfileMode.UseIfAvailable),
             startupMode = startupMode,
             iterations = ITERATIONS,
+            experimentalConfig =
+                if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("profileTrace") == "true")
+                    androidx.benchmark.ExperimentalConfig(perfettoConfig = androidx.benchmark.perfetto.PerfettoConfig.Text(PROFILE_CONFIG))
+                else androidx.benchmark.ExperimentalConfig(),
             setupBlock = setup,
             measureBlock = block,
         )
 
     companion object {
         private const val ITERATIONS = 3
+
+        /** THROWAWAY: the default categories plus dalvik, binder, block I/O, page cache and 1 kHz CPU call-stack sampling of the app. */
+        private val PROFILE_CONFIG =
+            """
+            buffers { size_kb: 196608 fill_policy: RING_BUFFER }
+            buffers { size_kb: 16384 fill_policy: RING_BUFFER }
+            data_sources { config { name: "linux.ftrace" target_buffer: 0 ftrace_config {
+              ftrace_events: "sched/sched_switch" ftrace_events: "sched/sched_waking" ftrace_events: "sched/sched_wakeup_new"
+              ftrace_events: "sched/sched_process_exit" ftrace_events: "sched/sched_process_free" ftrace_events: "sched/sched_blocked_reason"
+              ftrace_events: "task/task_newtask" ftrace_events: "task/task_rename" ftrace_events: "power/cpu_frequency"
+              ftrace_events: "block/block_rq_issue" ftrace_events: "block/block_rq_complete" ftrace_events: "filemap/mm_filemap_add_to_page_cache"
+              ftrace_events: "binder/binder_transaction" ftrace_events: "binder/binder_transaction_received"
+              atrace_categories: "am" atrace_categories: "wm" atrace_categories: "gfx" atrace_categories: "view" atrace_categories: "input"
+              atrace_categories: "dalvik" atrace_categories: "res" atrace_categories: "binder_driver" atrace_categories: "aidl"
+              atrace_categories: "ss" atrace_categories: "hal" atrace_categories: "pm" atrace_categories: "memory" atrace_categories: "disk"
+              atrace_apps: "$PACKAGE" atrace_apps: "$PACKAGE.baselineprofile"
+              symbolize_ksyms: true buffer_size_kb: 16384 drain_period_ms: 200 compact_sched { enabled: true } } } }
+            data_sources { config { name: "linux.process_stats" target_buffer: 1 process_stats_config { scan_all_processes_on_start: true proc_stats_poll_ms: 1000 } } }
+            data_sources { config { name: "android.surfaceflinger.frametimeline" target_buffer: 0 } }
+            data_sources { config { name: "android.packages_list" target_buffer: 1 } }
+            data_sources { config { name: "linux.perf" target_buffer: 0 perf_event_config {
+              timebase { frequency: 1000 counter: SW_CPU_CLOCK timestamp_clock: PERF_CLOCK_MONOTONIC }
+              callstack_sampling { scope { target_cmdline: "$PACKAGE" } kernel_frames: true }
+              ring_buffer_pages: 1024 } } }
+            """
+                .trimIndent()
 
         @JvmStatic @BeforeClass fun library() = HostileSetup.ensureLibrary()
     }

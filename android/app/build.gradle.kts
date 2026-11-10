@@ -85,6 +85,8 @@ android {
         }
     }
 
+    testBuildType = providers.gradleProperty("stressRelease").map { "stress" }.getOrElse("debug")
+
     buildTypes {
         debug {
             if (signing != null) {
@@ -100,6 +102,16 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // THROWAWAY (phone benchmark): a separate package next to any real install.
+            if (providers.gradleProperty("benchPhone").isPresent) applicationIdSuffix = ".bench"
+        }
+        // THROWAWAY (stall measurement): the stress test against a minified, non-debuggable build.
+        create("stress") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles("stress-rules.pro")
+            testProguardFiles("stress-test-rules.pro")
         }
     }
 
@@ -116,6 +128,11 @@ android {
     }
     // The hostile-library generator, shared with the macrobenchmarks in :baselineprofile.
     sourceSets.getByName("androidTest").kotlin.srcDir("../hostile-library/java")
+    // THROWAWAY (phone benchmark): the .bench app generates its own library (BenchGenerator).
+    if (providers.gradleProperty("benchPhone").isPresent) {
+        sourceSets.getByName("main").kotlin.srcDir("../hostile-library/java")
+        sourceSets.getByName("main").kotlin.srcDir("src/benchPhone/java")
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

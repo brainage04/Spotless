@@ -136,8 +136,8 @@ class MainThreadStallMetric(private val afterFirstFrame: Boolean = false) : Trac
     }
 
     private companion object {
-        const val MAIN_THREADS =
-            "SELECT utid FROM thread JOIN process USING (upid) WHERE process.name = '$PACKAGE' AND thread.tid = process.pid"
+        val MAIN_THREADS: String
+            get() = "SELECT utid FROM thread JOIN process USING (upid) WHERE process.name = '$PACKAGE' AND thread.tid = process.pid"
         const val FRAME = "Choreographer#doFrame"
         const val LAUNCH = "clientTransactionExecuted"
         const val NS_PER_MS = 1_000_000L
