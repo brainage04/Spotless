@@ -42,8 +42,7 @@ Install Bun, then run these commands from the repository root:
 cd linux/tests/tear
 bun install --frozen-lockfile
 cd ../../..
-nomad-heavy --mem 6G --quick --checkout "$PWD" -- \
-  nix develop --command bash -c 'cd linux/tests/tear && bun run build'
+nix develop --command bash -c 'cd linux/tests/tear && bun run build'
 cd linux/tests/tear
 bun run test:tear
 ```

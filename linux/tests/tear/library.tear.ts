@@ -3,7 +3,8 @@ import { processHost } from "./host";
 
 type Action =
   | { op: "put"; track: string; data: string }
-  | { op: "erase" | "conflict"; track: string }
+  | { op: "erase"; track: string }
+  | { op: "conflict"; track: string; local: string }
   | { op: "rescan" | "switch" | "switch-busy" | "reopen" };
 interface Track { path: string; title: string; artist: string; album: string; size: number; cover: unknown }
 interface Snapshot { tracks: Track[]; cold: Track[]; likes: string[]; copy: boolean; root: boolean }
@@ -18,12 +19,12 @@ function snapshot(v: unknown): Snapshot {
   return { tracks: v.tracks, cold: v.cold, likes: v.likes, copy: v.copy, root: v.root };
 }
 const library = processHost<Action, Snapshot>("library", snapshot);
-export default test<Action, Record<string, never>, { library: typeof library }>({
+export default test<Action, { merges: number }, { library: typeof library }>({
   id: "spotless-library-cache-sync",
   maxSteps: 16,
   hosts: { library },
-  state: () => ({}),
-  choices(): Choice<Action>[] {
+  state: () => ({ merges: 0 }),
+  choices(w): Choice<Action>[] {
     return [
       choice<Action>({ op: "put", track: "song.mp3", data: "short" }, 2),
       choice<Action>({ op: "put", track: "song.mp3", data: "a longer replacement" }),
@@ -33,11 +34,13 @@ export default test<Action, Record<string, never>, { library: typeof library }>(
       choice<Action>({ op: "erase", track: "song.mp3" }),
       choice<Action>({ op: "rescan" }), choice<Action>({ op: "switch" }),
       choice<Action>({ op: "switch-busy" }), choice<Action>({ op: "reopen" }),
-      choice<Action>({ op: "conflict", track: "song.mp3" }),
-      choice<Action>({ op: "conflict", track: "other.mp3" }),
+      choice<Action>({ op: "conflict", track: `remote-${w.state.merges}.mp3`, local: `local-${w.state.merges}.mp3` }),
     ];
   },
-  act(w, a) { w.hosts.library.send(a); },
+  act(w, a) {
+    if (a.op === "conflict") w.state.merges += 1;
+    w.hosts.library.send(a);
+  },
   reply(_w, sent, value) {
     if (typeof value !== "object" || value === null || !("before" in value) || !("after" in value)) throw new Error("Invalid library reply");
     const before = snapshot(value.before), after = snapshot(value.after), a = sent.action;
@@ -48,7 +51,8 @@ export default test<Action, Record<string, never>, { library: typeof library }>(
     if (a.op === "reopen" || a.op === "rescan") expect(after, "rescan-and-cache-reopen-preserve-library").toEqual(before);
     if (a.op === "conflict") {
       expect(after.copy, "merged-conflict-copy-is-consumed").toEqual(false);
-      expect(after.likes.includes(a.track), "incoming-conflict-track-survives").toEqual(true);
+      expect([...after.likes].sort(), "three-way-merge-preserves-both-branches").toEqual([...before.likes, a.local, a.track].sort());
+      expect(after.likes.filter(track => track !== a.local && track !== a.track), "merge-preserves-base-relative-order").toEqual(before.likes);
     }
   },
   check(w) {

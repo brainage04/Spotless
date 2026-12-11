@@ -36,6 +36,7 @@ export default test<Action, Record<string, never>, { queue: typeof queue }>({
       choice<Action>({ op: "remove", index: 0 }), choice<Action>({ op: "remove", index: Math.max(0, len - 1) }),
       choice<Action>({ op: "move", from: 1, to: Math.max(0, len - 1) }),
       choice<Action>({ op: "delete", track: "a.wav" }),
+      choice<Action>({ op: "delete", track: w.snapshots.queue.path ?? "a.wav" }),
     ];
   },
   act(w, a) { w.hosts.queue.send(a); },
@@ -67,19 +68,33 @@ export default test<Action, Record<string, never>, { queue: typeof queue }>({
       expect(after.current, "previous-follows-queue-order").toEqual(target);
     }
     if (a.op === "enqueue" || a.op === "play-next") {
-      const at = cur === null ? 0 : cur + 1 + (a.op === "enqueue" ? before.user : 0);
+      let at = cur === null ? 0 : cur + 1;
+      if (a.op === "enqueue" && cur !== null) {
+        while (at < before.items.length && before.items[at]?.user) at += 1;
+      }
       const expected = cur === null ? [] : [...before.items];
       expected.splice(at, 0, { path: a.track, user: true });
       expect(after.items, "user-insertion-respects-playback-order").toEqual(expected);
+      expect(after.current, "insertion-preserves-current-index").toEqual(cur ?? 0);
+      expect(after.path, "insertion-preserves-playing-track").toEqual(cur === null ? a.track : before.path);
     }
     if (a.op === "jump") expect(after.current, "jump-selects-valid-entry").toEqual(a.index < before.items.length ? a.index : cur);
     if (a.op === "remove") {
       expect(after.items, "remove-keeps-current-and-relative-order").toEqual(cur === null || a.index === cur ? before.items : before.items.filter((_, i) => i !== a.index));
       expect(after.path, "remove-preserves-playing-track").toEqual(before.path);
+      const removed = cur !== null && a.index !== cur && a.index < before.items.length;
+      expect(after.current, "remove-adjusts-current-index").toEqual(cur !== null && removed && a.index < cur ? cur - 1 : cur);
     }
     if (a.op === "delete") {
-      expect(after.items, "deleted-path-leaves-queue").toEqual(before.items.filter(i => i.path !== a.track));
-      if (before.path !== a.track) expect(after.path, "deleting-other-path-preserves-current").toEqual(before.path);
+      const kept = before.items.map((item, index) => ({ item, index })).filter(({ item }) => item.path !== a.track);
+      expect(after.items, "deleted-path-leaves-queue").toEqual(kept.map(({ item }) => item));
+      let target: number | null = null;
+      if (cur !== null) {
+        const next = kept.findIndex(({ index }) => before.path === a.track ? index > cur : index === cur);
+        target = next >= 0 ? next : before.path === a.track && before.repeat === "All" && kept.length > 0 ? 0 : null;
+      }
+      expect(after.current, "deleted-current-advances-or-wraps").toEqual(target);
+      expect(after.path, "deletion-selects-expected-track").toEqual(target === null ? null : kept[target]?.item.path);
     }
     if (a.op === "move") {
       const expected = [...before.items];
