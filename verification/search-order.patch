@@ -1,0 +1,10 @@
+diff --git a/android/app/src/main/java/io/github/brainage04/tunemesh/library/LibraryIndex.kt b/android/app/src/main/java/io/github/brainage04/tunemesh/library/LibraryIndex.kt
+--- a/android/app/src/main/java/io/github/brainage04/tunemesh/library/LibraryIndex.kt
++++ b/android/app/src/main/java/io/github/brainage04/tunemesh/library/LibraryIndex.kt
+@@ -47,5 +47,5 @@
+     private val trackKeys: List<Pair<Track, String>> =
+-        tracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }).map {
++        tracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }).asReversed().map {
+             it to LibraryFormat.searchKey("${it.title}\n${it.artist}\n${it.album}\n${it.albumArtist}")
+         }
+     private val albumKeys: List<String> = albums.map { LibraryFormat.searchKey("${it.title}\n${it.artist}") }
