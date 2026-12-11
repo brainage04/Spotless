@@ -161,6 +161,17 @@ class LibraryFormatTest {
     }
 
     @Test
+    fun searchKeepsStableCaseInsensitiveTitleOrder() {
+        val titles = listOf("zebra", "alpha", "ALPHA", "Bravo")
+        val tracks = titles.mapIndexed { index, title ->
+            Track.fromTags("A/B/$index.opus", RawTags(title = title, artist = "match"), 1, 1)
+        }
+        val library = LibraryIndex(tracks)
+        assertEquals(listOf("alpha", "ALPHA", "Bravo", "zebra"), library.searchTracks("match").map { it.title })
+        assertEquals(listOf("alpha", "ALPHA"), library.searchTracks("match alpha").map { it.title })
+    }
+
+    @Test
     fun albumsGroupByAlbumArtistAndAlbum() {
         val tracks =
             listOf(

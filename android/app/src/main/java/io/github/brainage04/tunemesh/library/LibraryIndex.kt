@@ -44,22 +44,22 @@ class LibraryIndex(val tracks: List<Track>) {
             .take(HOME_ROW)
             .map { it.first }
 
-    private val trackKeys: List<Pair<Track, String>> = tracks.map {
-        it to LibraryFormat.searchKey("${it.title}\n${it.artist}\n${it.album}\n${it.albumArtist}")
-    }
+    private val trackKeys: List<Pair<Track, String>> =
+        tracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }).map {
+            it to LibraryFormat.searchKey("${it.title}\n${it.artist}\n${it.album}\n${it.albumArtist}")
+        }
+    private val albumKeys: List<String> = albums.map { LibraryFormat.searchKey("${it.title}\n${it.artist}") }
+    private val artistKeys: List<String> = artists.map { LibraryFormat.searchKey(it.name) }
 
     fun searchTracks(query: String): List<Track> {
         val words = words(query)
         if (words.isEmpty()) return emptyList()
-        return trackKeys
-            .filter { (_, key) -> words.all { key.contains(it) } }
-            .map { it.first }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        return trackKeys.filter { (_, key) -> words.all { key.contains(it) } }.map { it.first }
     }
 
-    fun searchAlbums(query: String): List<Album> = matching(query, albums) { "${it.title}\n${it.artist}" }
+    fun searchAlbums(query: String): List<Album> = matching(query, albums, albumKeys)
 
-    fun searchArtists(query: String): List<Artist> = matching(query, artists) { it.name }
+    fun searchArtists(query: String): List<Artist> = matching(query, artists, artistKeys)
 
     fun searchPlaylists(query: String, playlists: List<Playlist>): List<Playlist> = matching(query, playlists) { it.name }
 
@@ -69,9 +69,17 @@ class LibraryIndex(val tracks: List<Track>) {
         return items.filter { item -> LibraryFormat.searchKey(text(item)).let { key -> words.all { key.contains(it) } } }
     }
 
-    private fun words(query: String): List<String> = LibraryFormat.searchKey(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+    private fun <T> matching(query: String, items: List<T>, keys: List<String>): List<T> {
+        val words = words(query)
+        if (words.isEmpty()) return emptyList()
+        return items.filterIndexed { index, _ -> words.all { keys[index].contains(it) } }
+    }
+
+    private fun words(query: String): List<String> = LibraryFormat.searchKey(query).split(whitespace).filter { it.isNotEmpty() }
 
     companion object {
+        private val whitespace = Regex("\\s+")
+
         val EMPTY = LibraryIndex(emptyList())
 
         /** Albums and artists in a row on Home. */

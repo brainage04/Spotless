@@ -15,6 +15,7 @@ object LibraryFormat {
 
     val AUDIO_EXTENSIONS = setOf("opus", "ogg", "oga", "m4a", "mp4", "aac", "mp3", "flac", "wav", "webm")
     val COVER_FILE_NAMES = listOf("cover.jpg", "cover.png", "folder.jpg", "folder.png")
+    private val combiningMarks = Regex("\\p{M}+")
 
     fun isConflictCopy(name: String): Boolean = name.contains(".sync-conflict-")
 
@@ -162,5 +163,5 @@ object LibraryFormat {
 
     /** Lowercase, accent-free form used for instant search. */
     fun searchKey(value: String): String =
-        Normalizer.normalize(value, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+        Normalizer.normalize(value, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase(Locale.ROOT)
 }
