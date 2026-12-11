@@ -29,6 +29,41 @@ cargo run -p tunemesh
 cargo run -p tunemesh-worker -- --library ~/Music/TuneMesh   # work dir: ~/.cache/tunemesh/worker
 ```
 
+### Model-based state tests
+
+The opt-in Tear suite in `tests/tear/` drives the Rust playlist, player and
+store implementations without opening a window. It checks cross-process
+playlist edits, queue ordering, saved queues, library cache refreshes, root
+switches during scans and playlist conflict merges.
+
+Install Bun, then run these commands from the repository root:
+
+```sh
+cd linux/tests/tear
+bun install --frozen-lockfile
+cd ../../..
+nomad-heavy --mem 6G --quick --checkout "$PWD" -- \
+  nix develop --command bash -c 'cd linux/tests/tear && bun run build'
+cd linux/tests/tear
+bun run test:tear
+```
+
+The native adapter has its own Cargo workspace and lockfile. It compiles the
+production Rust modules with their existing test configuration: libmpv uses
+the null audio output, device state stays in temporary directories and the
+store does not contact Syncthing. The library model supplies conflict files
+locally and disables filesystem watching so generated actions control rescans.
+
+Tear controls action sequences and concurrent playlist rounds, not native
+thread or filesystem scheduling. The queue model checks commands and saved
+state. It does not drive asynchronous decoder events or assert audio output.
+
+Replay a failure with the token printed by Tear:
+
+```sh
+bunx tear test queue.tear.ts --replay tpbt1_... --twice
+```
+
 ### Desktop GUI checks
 
 Two tests in `crates/tunemesh/src/gui_tests` drive the real window from inside
