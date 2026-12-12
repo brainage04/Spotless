@@ -2084,11 +2084,16 @@ mod tests {
                 while state.pending_batches > 0 {
                     state = cvar.wait(state).unwrap();
                 }
-                assert_eq!(state.failed, 5);
+                drop(state);
                 drop(tx);
             });
         }));
-        assert!(res.is_err());
+        let err = res.expect_err("worker unwind must propagate from scope");
+        let msg = err.downcast_ref::<&str>().copied().unwrap_or_default();
+        assert_eq!(msg, "simulated worker unwind with queued batch");
+        let state = progress.0.lock().unwrap();
+        assert_eq!(state.pending_batches, 0);
+        assert_eq!(state.failed, 5);
     }
 
     #[test]
