@@ -2064,33 +2064,31 @@ mod tests {
         let (started_tx, started_rx) = mpsc::channel::<()>();
         let (panic_tx, panic_rx) = mpsc::channel::<()>();
 
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            std::thread::scope(|scope| {
-                scope.spawn(move || {
-                    let _first = rx.recv().unwrap();
-                    started_tx.send(()).unwrap();
-                    panic_rx.recv().unwrap();
-                    panic!("simulated worker unwind with queued batch");
-                });
-                tx.send(BatchGuard::new(&progress, 2)).unwrap();
-                started_rx.recv().unwrap();
-                tx.send(BatchGuard::new(&progress, 3)).unwrap();
-                panic_tx.send(()).unwrap();
-                // Keep `tx` alive while waiting, matching `drain_and_reclaim`
-                // during `walk`: dropping `rx` on worker unwind must settle
-                // both the active and queued batch guards.
-                let (lock, cvar) = &progress;
-                let mut state = lock.lock().unwrap();
-                while state.pending_batches > 0 {
-                    state = cvar.wait(state).unwrap();
-                }
-                drop(state);
-                drop(tx);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let _first = rx.recv().unwrap();
+                started_tx.send(()).unwrap();
+                panic_rx.recv().unwrap();
+                panic!("simulated worker unwind with queued batch");
             });
-        }));
-        let err = res.expect_err("worker unwind must propagate from scope");
-        let msg = err.downcast_ref::<&str>().copied().unwrap_or_default();
-        assert_eq!(msg, "simulated worker unwind with queued batch");
+            tx.send(BatchGuard::new(&progress, 2)).unwrap();
+            started_rx.recv().unwrap();
+            tx.send(BatchGuard::new(&progress, 3)).unwrap();
+            panic_tx.send(()).unwrap();
+            // Keep `tx` alive while waiting, matching `drain_and_reclaim`
+            // during `walk`: dropping `rx` on worker unwind must settle
+            // both the active and queued batch guards.
+            let (lock, cvar) = &progress;
+            let mut state = lock.lock().unwrap();
+            while state.pending_batches > 0 {
+                state = cvar.wait(state).unwrap();
+            }
+            drop(state);
+            drop(tx);
+            let err = worker.join().expect_err("worker must unwind");
+            let msg = err.downcast_ref::<&str>().copied().unwrap_or_default();
+            assert_eq!(msg, "simulated worker unwind with queued batch");
+        });
         let state = progress.0.lock().unwrap();
         assert_eq!(state.pending_batches, 0);
         assert_eq!(state.failed, 5);
