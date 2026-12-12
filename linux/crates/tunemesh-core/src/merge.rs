@@ -172,84 +172,124 @@ impl Bases {
     }
 }
 
-/// How many entries have each key.
-fn counts(e: &Entries) -> HashMap<&str, usize> {
-    let mut m = HashMap::new();
+fn intern_entries<'a>(
+    e: &'a Entries,
+    slot: usize,
+    ids: &mut HashMap<&'a str, u32>,
+    counts: &mut Vec<[u32; 3]>,
+) -> Vec<u32> {
+    let mut out = Vec::with_capacity(e.len());
     for x in e.iter() {
-        *m.entry(x.key()).or_insert(0) += 1;
+        let k = x.key();
+        let id = if let Some(&id) = ids.get(k) {
+            id
+        } else {
+            let id = counts.len() as u32;
+            ids.insert(k, id);
+            counts.push([0, 0, 0]);
+            id
+        };
+        counts[id as usize][slot] += 1;
+        out.push(id);
     }
-    m
+    out
 }
 
 /// The three-way merge of the contract (steps 1 to 3): `winner` and `copy`
 /// merged against `base` (`None`: no base, a union).
 pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entries {
-    let (cw, cc) = (counts(winner), counts(copy));
-    let cb = base.map(counts);
-    let get = |m: &HashMap<&str, usize>, k: &str| m.get(k).copied().unwrap_or(0);
-    // Step 1: how many entries each key gets.
-    let wanted = |k: &str| {
-        let (w, c) = (get(&cw, k), get(&cc, k));
-        let b = cb.as_ref().map_or(0, |b| get(b, k));
-        if w >= b && c >= b {
-            w.max(c)
-        } else if w <= b && c <= b {
-            w.min(c)
-        } else {
-            (w + c).saturating_sub(b)
-        }
-    };
+    // Intern every unique entry key once into a dense u32 id so counting,
+    // reorder checks and anchor matching all run on flat vectors instead of
+    // re-hashing strings across multiple HashMaps.
+    let cap = winner.len().max(copy.len()).min(65_536);
+    let mut ids: HashMap<&str, u32> = HashMap::with_capacity(cap);
+    let mut counts: Vec<[u32; 3]> = Vec::with_capacity(cap); // [base, winner, copy]
+    let w_ids = intern_entries(winner, 1, &mut ids, &mut counts);
+    let c_ids = intern_entries(copy, 2, &mut ids, &mut counts);
+    let b_ids = base.map(|b| intern_entries(b, 0, &mut ids, &mut counts));
+    drop(ids);
+
     // Step 2: whether a side changed the order of the keys whose count it
     // kept.
-    let reordered = |side: &Entries, cs: &HashMap<&str, usize>| {
-        let (Some(base), Some(cb)) = (base, &cb) else {
+    let reordered = |side_ids: &[u32], slot: usize| {
+        let Some(b_ids) = b_ids.as_deref() else {
             return false;
         };
-        let same = |k: &&str| get(cs, k) == get(cb, k);
-        let ours = side.iter().map(PlaylistEntry::key).filter(same);
-        let theirs = base.iter().map(PlaylistEntry::key).filter(same);
-        !ours.eq(theirs)
+        let same = |&&id: &&u32| {
+            let c = counts[id as usize];
+            c[slot] == c[0]
+        };
+        !side_ids.iter().filter(same).eq(b_ids.iter().filter(same))
     };
-    let from_copy = reordered(copy, &cc) && !reordered(winner, &cw);
-    let (start, other) = if from_copy {
-        (copy, winner)
+    let from_copy = reordered(&c_ids, 2) && !reordered(&w_ids, 1);
+    let (start, start_ids, other, other_ids) = if from_copy {
+        (copy, &c_ids, winner, &w_ids)
     } else {
-        (winner, copy)
+        (winner, &w_ids, copy, &c_ids)
     };
-    let mut have: HashMap<&str, usize> = HashMap::new();
-    // Kept entries, and per key the positions of its kept entries.
-    let mut kept: Vec<PlaylistEntry<'_>> = Vec::new();
-    let mut positions: HashMap<&str, Vec<usize>> = HashMap::new();
-    for e in start.iter() {
-        let n = have.entry(e.key()).or_insert(0);
-        if *n < wanted(e.key()) {
-            *n += 1;
-            positions.entry(e.key()).or_default().push(kept.len());
+    drop(b_ids);
+
+    // Step 1: how many entries each key gets, stored as remaining quota.
+    let mut remaining: Vec<u32> = counts
+        .into_iter()
+        .map(|[b, w, c]| {
+            if w >= b && c >= b {
+                w.max(c)
+            } else if w <= b && c <= b {
+                w.min(c)
+            } else {
+                w.saturating_add(c).saturating_sub(b)
+            }
+        })
+        .collect();
+    let num_keys = remaining.len();
+
+    // Kept entries from `start`, plus an intrusive FIFO queue per key id so
+    // Step 3 matches occurrences in order without per-key Vec allocations.
+    let mut kept: Vec<PlaylistEntry<'_>> = Vec::with_capacity(start.len());
+    let mut pos_next: Vec<u32> = Vec::with_capacity(start.len());
+    let mut pos_head: Vec<u32> = vec![u32::MAX; num_keys];
+    let mut pos_tail: Vec<u32> = vec![u32::MAX; num_keys];
+    let mut out_text_bytes = 0usize;
+    for (e, &id) in start.iter().zip(start_ids.iter()) {
+        let rem = &mut remaining[id as usize];
+        if *rem > 0 {
+            *rem -= 1;
+            let idx = kept.len() as u32;
             kept.push(e);
+            pos_next.push(u32::MAX);
+            out_text_bytes += e.key().len() + e.label().map_or(0, str::len);
+            let k = id as usize;
+            if pos_head[k] == u32::MAX {
+                pos_head[k] = idx;
+                pos_tail[k] = idx;
+            } else {
+                pos_next[pos_tail[k] as usize] = idx;
+                pos_tail[k] = idx;
+            }
         }
     }
+    drop(pos_tail);
+
     // Step 3: entries still missing, from the other side, each after its
     // anchor. Slot 0 is the top, slot i + 1 is after kept entry i.
     let mut inserted: Vec<(usize, PlaylistEntry<'_>)> = Vec::new();
-    let mut seen: HashMap<&str, usize> = HashMap::new();
-    let mut anchor = 0;
-    for e in other.iter() {
-        let j = seen.entry(e.key()).or_insert(0);
-        let matched = positions.get(e.key()).and_then(|p| p.get(*j)).copied();
-        *j += 1;
-        if let Some(pos) = matched {
-            anchor = pos + 1;
-        } else {
-            let n = have.entry(e.key()).or_insert(0);
-            if *n < wanted(e.key()) {
-                *n += 1;
-                inserted.push((anchor, e));
-            }
+    let mut anchor = 0usize;
+    for (e, &id) in other.iter().zip(other_ids.iter()) {
+        let k = id as usize;
+        let head = pos_head[k];
+        if head != u32::MAX {
+            pos_head[k] = pos_next[head as usize];
+            anchor = head as usize + 1;
+        } else if remaining[k] > 0 {
+            remaining[k] -= 1;
+            out_text_bytes += e.key().len() + e.label().map_or(0, str::len);
+            inserted.push((anchor, e));
         }
     }
     // Stable: entries inserted at one slot keep their order.
     inserted.sort_by_key(|(slot, _)| *slot);
-    let mut out = Entries::default();
+    let mut out = Entries::with_capacity(out_text_bytes, kept.len() + inserted.len());
     let mut ins = inserted.into_iter().peekable();
     for slot in 0..=kept.len() {
         while let Some((_, e)) = ins.next_if(|(s, _)| *s == slot) {
@@ -259,7 +299,6 @@ pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entrie
             out.push_entry(*e);
         }
     }
-    out.shrink_to_fit();
     out
 }
 

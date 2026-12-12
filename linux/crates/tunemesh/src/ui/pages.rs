@@ -309,9 +309,10 @@ fn home(app: &Rc<App>) -> Page {
         return simple(&b);
     }
 
-    let recent: Vec<gtk::Widget> = lib
-        .recently_added_albums()
-        .into_iter()
+    let recent_albums = lib.recently_added_albums();
+    let recent: Vec<gtk::Widget> = recent_albums
+        .iter()
+        .copied()
         .take(12)
         .map(|i| {
             let t = Tile::new(false);
@@ -340,16 +341,14 @@ fn home(app: &Rc<App>) -> Page {
     }
 
     let mut seen = Vec::new();
-    for ai in lib.recently_added_albums() {
-        for &ti in &lib.albums[ai].tracks {
-            if let Some(i) = lib.artist_index(lib.tracks[ti].listed_artist())
-                && !seen.contains(&i)
-            {
-                seen.push(i);
+    for ai in recent_albums {
+        if let Some(i) = lib.artist_index(&lib.albums[ai].artist)
+            && !seen.contains(&i)
+        {
+            seen.push(i);
+            if seen.len() >= 12 {
+                break;
             }
-        }
-        if seen.len() >= 12 {
-            break;
         }
     }
     let artists: Vec<gtk::Widget> = seen
