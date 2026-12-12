@@ -1,11 +1,3 @@
-//! Heap cost of a read playlist, per entry: `cargo run --release --example
-//! playlist_mem -- [entries] [extinf]`. Writes `#EXTM3U` and `entries`
-//! lines of `../missing.wav` (with `extinf`: each preceded by
-//! `#EXTINF:-1,Artist - Title`) to a temporary library, reads it with
-//! `Playlist::read` and prints the live and peak heap the read adds:
-//! requested bytes, and the same rounded up to glibc malloc chunks (16-byte
-//! steps, 32 bytes minimum, 8 bytes of header), which is what RSS sees.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 

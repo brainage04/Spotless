@@ -1,5 +1,3 @@
-//! Page builders: home, search, library grids and detail pages.
-
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -31,7 +29,6 @@ pub fn build(app: &Rc<App>, route: &Route) -> Page {
     }
 }
 
-/// The tracks a route plays, with its context name.
 pub fn route_tracks(app: &App, route: &Route) -> (String, Vec<String>) {
     let lib = app.store.library();
     match route {
@@ -114,8 +111,6 @@ fn simple(child: &impl IsA<gtk::Widget>) -> Page {
     }
 }
 
-/// A playlist over the contract's size limits: it is not opened, played or
-/// changed on any device.
 fn too_large(name: &str) -> Page {
     let b = page_box();
     b.append(&label(name, &["tm-page-title"]));
@@ -128,7 +123,6 @@ fn too_large(name: &str) -> Page {
     simple(&b)
 }
 
-/// `250000` as `250,000`.
 fn fmt_count(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -147,8 +141,6 @@ fn not_found() -> Page {
     simple(&b)
 }
 
-// ---- tiles --------------------------------------------------------------
-
 fn album_tile(app: &Rc<App>, lib: &Arc<Library>, i: usize, tile: &Tile, subtitle_artist: bool) {
     let a = &lib.albums[i];
     let subtitle = if subtitle_artist {
@@ -158,8 +150,6 @@ fn album_tile(app: &Rc<App>, lib: &Arc<Library>, i: usize, tile: &Tile, subtitle
             .map_or("Album".to_owned(), |y| format!("{y} • Album"))
     };
     let key = a.key();
-    // The track list is built when the tile is played, not on every bind:
-    // an album may hold 40,000 tracks.
     let (app1, app2, name, lib2) = (app.clone(), app.clone(), a.name.clone(), lib.clone());
     tile.set(
         app,
@@ -234,7 +224,6 @@ fn bind_playlist_tile(app: &Rc<App>, lib: &Arc<Library>, p: &Summary, tile: &Til
         },
         move || app1.navigate(Route::Playlist(name.clone())),
         move || {
-            // The entries are read when the user asks to play them.
             let Some(p) = app2.store.playlist(&name2) else {
                 return;
             };
@@ -276,8 +265,6 @@ fn flow_section(
     b.append(&flow);
     Some(b)
 }
-
-// ---- home ---------------------------------------------------------------
 
 fn home(app: &Rc<App>) -> Page {
     let lib = app.store.library();
@@ -355,8 +342,6 @@ fn home(app: &Rc<App>) -> Page {
     simple(&b)
 }
 
-// ---- search -------------------------------------------------------------
-
 fn search(app: &Rc<App>, text: &str) -> Page {
     let lib = app.store.library();
     let b = page_box();
@@ -426,8 +411,6 @@ fn search(app: &Rc<App>, text: &str) -> Page {
     if let Some(s) = flow_section("Albums", albums, None) {
         b.append(&s);
     }
-    // Twelve tiles like the other sections: "a" matches nearly every
-    // playlist of a library, and a tile per playlist stalled the window.
     let more = (lists.len() > 12).then(|| (app.clone(), Route::Playlists));
     let lists: Vec<gtk::Widget> = lists
         .iter()
@@ -439,8 +422,6 @@ fn search(app: &Rc<App>, text: &str) -> Page {
     }
     simple(&b)
 }
-
-// ---- library grids --------------------------------------------------------
 
 fn grid_page(
     app: &Rc<App>,
@@ -533,8 +514,6 @@ fn playlists(app: &Rc<App>) -> Page {
         .build();
     let a = app.clone();
     create.connect_clicked(move |_| create_playlist_dialog(&a));
-    // Liked Songs first; a grid of recycled tiles, as there may be
-    // a thousand playlists.
     let lists: Rc<Vec<Summary>> = Rc::new(
         std::iter::once(app.store.liked_summary())
             .chain(app.store.playlists())
@@ -561,9 +540,6 @@ pub fn create_playlist_dialog(app: &Rc<App>) {
     });
 }
 
-// ---- detail pages -------------------------------------------------------
-
-/// Opens a page's "more options" menu from its button.
 type MoreMenu = Rc<dyn Fn(&gtk::Button)>;
 
 enum HeroArt {
@@ -798,8 +774,6 @@ fn artist(app: &Rc<App>, name: &str) -> Page {
     detail_page(app, header, entries, &ar.name, true, true, None)
 }
 
-/// What a playlist page shows, read off the main loop: a playlist may hold
-/// 250,000 entries.
 struct LoadedPlaylist {
     p: Playlist,
     paths: Vec<String>,
@@ -868,7 +842,6 @@ fn playlist(app: &Rc<App>, name: &str) -> Page {
     }
 }
 
-/// The playlist's header and entries, once read.
 fn playlist_list(app: &Rc<App>, name: &str, l: LoadedPlaylist) -> gtk::Widget {
     let liked = name == LIKED_SONGS;
     let LoadedPlaylist {

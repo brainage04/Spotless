@@ -1,6 +1,3 @@
-//! The TuneMesh library format (`docs/library-format.md`): folder layout,
-//! track identity and metadata, playlists, download requests and status.
-
 pub mod atomic;
 pub mod bounded;
 pub mod fsx;
@@ -8,6 +5,7 @@ pub mod fsx;
 pub mod hostile;
 pub mod library;
 pub mod limits;
+
 #[cfg(test)]
 mod memory_tests;
 pub mod merge;

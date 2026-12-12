@@ -1,6 +1,3 @@
-//! The toggleable queue side panel: now playing, user-queued tracks, then
-//! the rest of the context. Drag to reorder, × to remove, double-click to play.
-
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
 
@@ -19,7 +16,6 @@ enum QItem {
     Track { index: usize, current: bool },
 }
 
-/// A run of the panel's rows: a heading, or consecutive queue entries.
 #[derive(Clone)]
 enum Segment {
     Heading(String),
@@ -39,9 +35,6 @@ impl Segment {
     }
 }
 
-/// The panel's list model: a few segments, with row objects made when GTK
-/// asks for them (the rows on screen). A 40,000-entry queue costs nothing
-/// to show again after every track change.
 mod rows {
     use gtk::subclass::prelude::*;
     use gtk::{gio, glib};
@@ -107,7 +100,6 @@ mod rows {
             glib::Object::new()
         }
 
-        /// Replaces every row.
         pub(super) fn set(&self, segments: Vec<super::Segment>) {
             let imp = self.imp();
             let old = imp.len.get();
@@ -117,7 +109,6 @@ mod rows {
             gio::prelude::ListModelExt::items_changed(self, 0, old, imp.len.get());
         }
 
-        /// The queue index shown at `position` (none for headings).
         pub(super) fn index_at(&self, position: u32) -> Option<usize> {
             let mut pos = position as usize;
             for s in self.imp().segments.borrow().iter() {
@@ -262,8 +253,6 @@ impl QueuePanel {
             });
             row.add_controller(source);
             let target = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::MOVE);
-            // A row's own controllers reach it through the controller, never
-            // by a captured reference that would keep the row alive.
             let (wa, idx) = (weak_app.clone(), q.index.clone());
             target.connect_drop(move |t, value, _, _| {
                 if let Some(r) = t.widget() {

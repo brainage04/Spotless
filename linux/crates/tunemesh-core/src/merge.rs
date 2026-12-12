@@ -1,11 +1,3 @@
-//! Merging playlist conflict copies (contract: "Playlist conflict copies").
-//!
-//! When two devices change one playlist before Syncthing syncs either
-//! change, Syncthing keeps one version and renames the other to
-//! `<Name>.sync-conflict-<date>-<time>-<ID7>.m3u8`. `merge_conflicts` merges
-//! such copies back with a three-way merge against this device's base
-//! (`Bases`), so neither edit is lost and removals stay removed.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read};
@@ -16,43 +8,26 @@ use crate::fsx::Kind;
 use crate::limits::MAX_PLAYLIST_BYTES;
 use crate::playlist::{self, Entries, Playlist, PlaylistEntry, serialize};
 
-/// A copy whose name is not this device's short ID is merged once it is
-/// this old.
 pub const MERGE_AFTER: Duration = Duration::from_secs(10 * 60);
 
-/// At most this many copies of one playlist are merged in one pass; the
-/// rest wait for the next pass.
 pub const MAX_COPIES_PER_PASS: usize = 32;
 
-/// FNV-1a, 64 bits: a stable hash for names and own-write markers.
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-/// A file name for per-device data about the library at `root`, kept
-/// outside it (bases, the worker's unwritten statuses): a hash of its path.
 pub fn library_key(root: &Path) -> String {
     format!("{:016x}", fnv(root.as_os_str().as_encoded_bytes()))
 }
 
-/// This device's bases of one library's playlists: the version each
-/// playlist had before this device's own edits since it last saw another
-/// device's version (contract: "Playlist conflict copies", Base). Kept
-/// outside the library, never synced: `<state dir>/playlist-base/<library>/`
-/// with `<Name>.m3u8` (the base) and `<Name>.own` (a hash of what this
-/// device wrote last). Errors are ignored: without a base, a merge falls
-/// back to a union.
 #[derive(Debug, Clone)]
 pub struct Bases {
     dir: Option<PathBuf>,
     root: PathBuf,
 }
 
-/// This user's per-device TuneMesh state directory outside any library:
-/// `$XDG_STATE_HOME/tunemesh`, default `~/.local/state/tunemesh`; none
-/// when neither variable is set.
 pub fn state_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -67,8 +42,6 @@ pub fn state_dir() -> Option<PathBuf> {
 }
 
 impl Bases {
-    /// Bases under `state_dir()`, shared by the desktop app and a worker of
-    /// the same user; none when there is no state directory.
     pub fn new(root: &Path) -> Self {
         match state_dir() {
             Some(s) => Self::in_dir(&s, root),
@@ -76,7 +49,6 @@ impl Bases {
         }
     }
 
-    /// Bases under `state_dir` (the app's per-device state directory).
     pub fn in_dir(state_dir: &Path, root: &Path) -> Self {
         Self {
             dir: Some(state_dir.join("playlist-base").join(library_key(root))),
@@ -84,7 +56,6 @@ impl Bases {
         }
     }
 
-    /// No bases: every merge falls back to a union.
     pub fn none() -> Self {
         Self {
             dir: None,
@@ -93,7 +64,6 @@ impl Bases {
     }
 
     fn path(&self, name: &str, ext: &str) -> Option<PathBuf> {
-        // Playlist names are file names (no `/`), as in `Playlists/`.
         if name.is_empty() || name.contains('/') || name.starts_with('.') {
             return None;
         }
@@ -118,7 +88,6 @@ impl Bases {
         }
     }
 
-    /// The base of `name`, read with the playlist limits.
     pub fn base(&self, name: &str) -> Option<Entries> {
         let bytes = Self::read_limited(&self.path(name, "m3u8")?, MAX_PLAYLIST_BYTES)?;
         playlist::parse_bytes(&bytes, &self.root).ok()
@@ -129,8 +98,6 @@ impl Bases {
         u64::from_str_radix(std::str::from_utf8(&bytes).ok()?, 16).ok()
     }
 
-    /// Before an edit of `name`, which re-read `entries`: they become the
-    /// base unless they are exactly what this device wrote last.
     pub(crate) fn before_edit(&self, name: &str, entries: &Entries) {
         if self.dir.is_none() {
             return;
@@ -141,7 +108,6 @@ impl Bases {
         }
     }
 
-    /// After this device wrote `text` as `name`.
     pub(crate) fn wrote(&self, name: &str, text: &str) {
         Self::put(
             self.path(name, "own"),
@@ -149,7 +115,6 @@ impl Bases {
         );
     }
 
-    /// After a merge wrote `text`: it is the new base.
     fn merged(&self, name: &str, text: &str) {
         Self::put(self.path(name, "m3u8"), text.as_bytes());
         self.wrote(name, text);
@@ -197,22 +162,15 @@ fn intern_entries<'a>(
 
 const MAX_INTERN_INITIAL_CAP: usize = 65_536;
 
-/// The three-way merge of the contract (steps 1 to 3): `winner` and `copy`
-/// merged against `base` (`None`: no base, a union).
 pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entries {
-    // Intern every unique entry key once into a dense u32 id so counting,
-    // reorder checks and anchor matching all run on flat vectors instead of
-    // re-hashing strings across multiple HashMaps.
     let cap = winner.len().max(copy.len()).min(MAX_INTERN_INITIAL_CAP);
     let mut ids: HashMap<&str, u32> = HashMap::with_capacity(cap);
-    let mut counts: Vec<[u32; 3]> = Vec::with_capacity(cap); // [base, winner, copy]
+    let mut counts: Vec<[u32; 3]> = Vec::with_capacity(cap);
     let w_ids = intern_entries(winner, 1, &mut ids, &mut counts);
     let c_ids = intern_entries(copy, 2, &mut ids, &mut counts);
     let b_ids = base.map(|b| intern_entries(b, 0, &mut ids, &mut counts));
     drop(ids);
 
-    // Step 2: whether a side changed the order of the keys whose count it
-    // kept.
     let reordered = |side_ids: &[u32], slot: usize| {
         let Some(b_ids) = b_ids.as_deref() else {
             return false;
@@ -231,7 +189,6 @@ pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entrie
     };
     drop(b_ids);
 
-    // Step 1: how many entries each key gets, stored as remaining quota.
     let mut remaining: Vec<u32> = counts
         .into_iter()
         .map(|[b, w, c]| {
@@ -246,8 +203,6 @@ pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entrie
         .collect();
     let num_keys = remaining.len();
 
-    // Kept entries from `start`, plus an intrusive FIFO queue per key id so
-    // Step 3 matches occurrences in order without per-key Vec allocations.
     let mut kept: Vec<PlaylistEntry<'_>> = Vec::with_capacity(start.len());
     let mut pos_next: Vec<u32> = Vec::with_capacity(start.len());
     let mut pos_head: Vec<u32> = vec![u32::MAX; num_keys];
@@ -273,8 +228,6 @@ pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entrie
     }
     drop(pos_tail);
 
-    // Step 3: entries still missing, from the other side, each after its
-    // anchor. Slot 0 is the top, slot i + 1 is after kept entry i.
     let mut inserted: Vec<(usize, PlaylistEntry<'_>)> = Vec::new();
     let mut anchor = 0usize;
     for (e, &id) in other.iter().zip(other_ids.iter()) {
@@ -289,7 +242,6 @@ pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entrie
             inserted.push((anchor, e));
         }
     }
-    // Stable: entries inserted at one slot keep their order.
     inserted.sort_by_key(|(slot, _)| *slot);
     let mut out = Entries::with_capacity(out_text_bytes, kept.len() + inserted.len());
     let mut ins = inserted.into_iter().peekable();
@@ -304,15 +256,10 @@ pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entrie
     out
 }
 
-/// The text a merge writes: the writers' format from the entries' own
-/// `#EXTINF` data, without looking anything up, so every device writes the
-/// same bytes.
 pub fn merged_text(entries: &Entries) -> String {
     serialize(entries, &|_| None)
 }
 
-/// A conflict copy's playlist name and the short device ID in its name, if
-/// `file` is exactly `<Name>.sync-conflict-<8 digits>-<6 digits>-<ID7>.m3u8`.
 pub fn conflict_copy(file: &str) -> Option<(&str, &str)> {
     let rest = file.strip_suffix(".m3u8")?;
     let (name, suffix) = rest.rsplit_once(".sync-conflict-")?;
@@ -330,14 +277,6 @@ pub fn conflict_copy(file: &str) -> Option<(&str, &str)> {
     ok.then(|| (name, &suffix[16..]))
 }
 
-/// Merges the conflict copies in `Playlists/` that are due (contract: "Who
-/// merges"): at once those naming `own_device_id`'s short form (the first 7
-/// characters of this device's Syncthing ID, when known; Syncthing names a
-/// copy after the device that made the winning version), others once their
-/// modification time is `MERGE_AFTER` before `now`. Each playlist is merged
-/// under the `Playlists/` lock, at most `MAX_COPIES_PER_PASS` of its copies
-/// (the first in byte order) per call; returns the playlists merged into,
-/// each with its result (an error leaves its files as they were).
 pub fn merge_conflicts(
     root: &Path,
     bases: &Bases,
@@ -355,7 +294,6 @@ pub fn merge_conflicts(
                 .is_ok_and(|age| age >= MERGE_AFTER)
         })
     };
-    // Due copies by playlist name, each list in byte order.
     let mut due: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (file, kind) in dir.entries().unwrap_or_default() {
         if kind != Kind::File {
@@ -379,14 +317,6 @@ pub fn merge_conflicts(
         .collect()
 }
 
-/// Merges `copies` (file names, in order) into the playlist `name`: each
-/// into the result of the ones before it, in memory, then writes the
-/// playlist once and deletes the copies merged. A copy that cannot be read,
-/// or whose merge would be over the limits, is skipped and stays (until it
-/// can be merged or someone deletes it); the first such error is returned.
-/// The merged playlist becomes the base only when no copy stays (none was
-/// skipped, and `later`, more copies left for the next pass, is false), so
-/// the copies still to merge keep the same base.
 fn merge_copies(
     root: &Path,
     bases: &Bases,
@@ -409,14 +339,12 @@ fn merge_copies(
     let mut text = None;
     let mut result = Ok(());
     for file in copies {
-        // Merged meanwhile by another process on this machine.
         if !dir.is_file(file) {
             continue;
         }
         let copy_name = &file[..file.len() - ".m3u8".len()];
         let step = Playlist::read(root, copy_name).and_then(|copy| {
             let mut entries = merge(base.as_ref(), &current, &copy.entries);
-            // What the next copy would have read back from the file.
             entries.drop_line_breaks();
             let t = playlist::checked_text(&entries, &|_| None)?;
             Ok((entries, t))
@@ -437,8 +365,6 @@ fn merge_copies(
     if let Some(text) = text {
         dir.write_atomic(&file_name, text.as_bytes())?;
         for file in merged {
-            // Gone already (another device merged it too and Syncthing
-            // applied its deletion during this pass): deleted all the same.
             if let Err(e) = dir.remove_file(file)
                 && e.kind() != io::ErrorKind::NotFound
             {

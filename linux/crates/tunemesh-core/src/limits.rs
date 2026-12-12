@@ -1,91 +1,49 @@
-//! Limits on everything read from the synced folder (contract: "Limits").
-//!
-//! Any device sharing the folder can write any file in it, so every reader
-//! bounds what it reads, keeps and shows. The numbers are the contract's;
-//! the desktop app, the worker and this crate use them from here only.
-
 use std::borrow::Cow;
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
 
-/// A request, status or `worker.json` file.
 pub const MAX_JSON_BYTES: u64 = MIB as u64;
-/// `<root>/.stignore`.
 pub const MAX_STIGNORE_BYTES: u64 = MIB as u64;
-/// A request's `input`; longer requests fail.
 pub const MAX_INPUT_BYTES: usize = 8 * KIB;
-/// A request's `playlist` name.
 pub const MAX_REQUEST_PLAYLIST_BYTES: usize = KIB;
-/// Request and status ids clients read (the newest).
 pub const MAX_LISTED_REQUESTS: usize = 200;
-/// Orphaned status files the worker's sweep cancels or deletes in one pass
-/// (oldest first); the rest wait for the next pass.
 pub const MAX_SWEEP_CHANGES: usize = 128;
-/// A request or status id, which is a file name (the JSON `id` is ignored).
 pub const MAX_ID_BYTES: usize = 255;
-/// Request `requestedBy`, `worker.json` `device`.
 pub const MAX_DEVICE_BYTES: usize = KIB;
-/// Request `requestedAt`, status `updatedAt`, `worker.json` `heartbeatAt`.
 pub const MAX_TIMESTAMP_BYTES: usize = 64;
-/// `worker.json` `machine`, `instance` and `workerVersion`.
 pub const MAX_WORKER_ID_BYTES: usize = 64;
-/// Each status `tracks` path.
 pub const MAX_TRACK_PATH_BYTES: usize = 4 * KIB;
-/// Status warnings a listed download keeps (the rest is counted).
 pub const MAX_LISTED_WARNINGS: usize = 3;
 
-/// Status `title`, each warning, each failure's `item` and `error`.
 pub const MAX_TEXT_BYTES: usize = KIB;
-/// Status `message`.
 pub const MAX_MESSAGE_BYTES: usize = 4 * KIB;
-/// Status `warnings` entries.
 pub const MAX_WARNINGS: usize = 50;
-/// Status `failures` entries.
 pub const MAX_FAILURES: usize = 200;
-/// Status `tracks` entries.
 pub const MAX_STATUS_TRACKS: usize = 10_000;
 
-/// A playlist file.
 pub const MAX_PLAYLIST_BYTES: u64 = 32 * MIB as u64;
-/// Entries in one playlist.
 pub const MAX_PLAYLIST_ENTRIES: usize = 250_000;
-/// One playlist line, without its line ending.
 pub const MAX_PLAYLIST_LINE_BYTES: usize = 32 * KIB;
-/// Playlists listed (Liked Songs not counted).
 pub const MAX_PLAYLISTS: usize = 1_000;
-/// An `#EXTINF` label, when read and when written.
 pub const MAX_LABEL_BYTES: usize = KIB;
 
-/// A tag text field (title, artist, album, album artist).
 pub const MAX_TAG_TEXT_BYTES: usize = KIB;
-/// Artists in one tag.
 pub const MAX_ARTISTS: usize = 32;
-/// A single tag item (a picture or a text frame).
 pub const MAX_TAG_ITEM_BYTES: usize = 16 * MIB;
 
-/// An embedded or folder cover.
 pub const MAX_COVER_BYTES: u64 = 16 * MIB as u64;
-/// Cover width and height, as stated in the image header.
 pub const MAX_COVER_SIDE: u32 = 5_000;
 
-/// Folder levels scanned below the root (the root is level 0).
 pub const MAX_DEPTH: usize = 64;
-/// Entries read from one folder.
 pub const MAX_DIR_ENTRIES: usize = 100_000;
-/// Audio files in the library.
 pub const MAX_TRACKS: usize = 250_000;
 
-/// Display: a single-line text (titles, names, labels, paths), in chars.
 pub const MAX_LINE_CHARS: usize = 300;
-/// Display: a message or warning, in chars.
 pub const MAX_TEXT_CHARS: usize = 2_000;
-/// Display: lines of a message or warning.
 pub const MAX_TEXT_LINES: usize = 20;
-/// Display: rows of a list read from a synced file, before "and N more".
 pub const MAX_SHOWN_ROWS: usize = 200;
 
-/// `s` cut to at most `max` bytes at a character boundary.
 pub fn cut(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
@@ -97,14 +55,11 @@ pub fn cut(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-/// Cuts `s` in place to at most `max` bytes at a character boundary.
 pub fn cut_in_place(s: &mut String, max: usize) {
     let len = cut(s, max).len();
     s.truncate(len);
 }
 
-/// For display: one line of at most `MAX_LINE_CHARS` characters (line
-/// breaks become spaces), ending in `…` when cut.
 pub fn clip_line(s: &str) -> Cow<'_, str> {
     let over = s.chars().nth(MAX_LINE_CHARS).is_some();
     if !over && !s.contains(['\n', '\r']) {
@@ -125,11 +80,7 @@ pub fn clip_line(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// For display: a message of at most `MAX_TEXT_CHARS` characters and
-/// `MAX_TEXT_LINES` lines, ending in `…` when text was cut (blank lines
-/// past the limit are dropped without one).
 pub fn clip_text(s: &str) -> Cow<'_, str> {
-    // Byte index where the text must end, if it is too long.
     let by_chars = s
         .char_indices()
         .nth(MAX_TEXT_CHARS)
@@ -151,7 +102,6 @@ pub fn clip_text(s: &str) -> Cow<'_, str> {
     }
 }
 
-/// Width and height stated in the header of a JPEG, PNG, WebP or GIF image.
 pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
     let be16 = |i: usize| {
         Some(u32::from(u16::from_be_bytes(
@@ -188,7 +138,6 @@ pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
         };
     }
     if b.starts_with(b"\xff\xd8") {
-        // Walk the markers to the first start-of-frame.
         let mut i = 2;
         loop {
             while *b.get(i)? != 0xff {
@@ -212,8 +161,6 @@ pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// Whether a cover may be decoded and shown: at most `MAX_COVER_BYTES`, and
-/// at most `MAX_COVER_SIDE` pixels per side according to its header.
 pub fn cover_ok(bytes: &[u8]) -> bool {
     bytes.len() as u64 <= MAX_COVER_BYTES
         && image_size(bytes).is_some_and(|(w, h)| {

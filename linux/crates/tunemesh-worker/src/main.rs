@@ -1,9 +1,3 @@
-//! TuneMesh download worker (contract: "Worker behaviour").
-//!
-//! Polls `<root>/.tunemesh/requests/`, processes requests oldest first, one
-//! at a time, and reports progress in `<root>/.tunemesh/status/`. See
-//! `--help` for the options.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::ExitCode;
@@ -20,18 +14,14 @@ macro_rules! log {
     ($($arg:tt)*) => { eprintln!($($arg)*) };
 }
 
-/// How often statuses are checked for requests cancelled while no worker
-/// was watching.
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 
 enum Fatal {
-    /// The command line or configuration is wrong: restarting will not help.
     Config(anyhow::Error),
     Other(anyhow::Error),
 }
 
 fn main() -> ExitCode {
-    // Before anything can replace the binary (package upgrades).
     let _ = ffshim::exe();
     if let Some(program) = ffshim::invoked_as() {
         return ffshim::main(program);
@@ -92,8 +82,6 @@ fn setup(args: &Args) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
 fn run(args: Args) -> Result<(), Fatal> {
     signals::install();
     let (library, work_dir) = setup(&args).map_err(Fatal::Config)?;
-    // Worker-only devices have no app to write the ignore rule for the
-    // temporary files moved into the library.
     match tunemesh_core::stignore::ensure(&library) {
         Ok(true) => log!("added the TuneMesh rule to {}/.stignore", library.display()),
         Ok(false) => {}
@@ -107,9 +95,6 @@ fn run(args: Args) -> Result<(), Fatal> {
         .map_err(Fatal::Other)?;
     let http = http::Http::new(&proxy.url()).map_err(|e| Fatal::Other(anyhow::anyhow!(e)))?;
     let device = args.device.clone().unwrap_or_else(config::host_name);
-    // Playlist bases and kept final statuses persist in the state directory;
-    // without one (no XDG_STATE_HOME and no HOME) statuses are kept in the
-    // work directory and there are no bases.
     let state_dir = merge::state_dir();
     log!(
         "tunemesh-worker {VERSION}: library {}, work dir {}, state dir {}, device {device:?}",
@@ -166,15 +151,12 @@ fn run(args: Args) -> Result<(), Fatal> {
             sweep(&root, &ctx.bases);
         }
 
-        // Final statuses that could not be written are kept with their
-        // requests, which are not run again; written once they can be.
         let kept = job::retry_kept(&mut ctx);
         let requests: Vec<Request> = requests
             .into_iter()
             .filter(|r| !kept.contains(&*r.id))
             .collect();
 
-        // Every pending request gets a status so clients show "queued".
         for r in &requests {
             if request::read_state(&root, &r.id).is_none()
                 && let Err(e) = Status::new(r, RequestState::Queued).write(&root)
@@ -195,11 +177,6 @@ fn run(args: Args) -> Result<(), Fatal> {
     Ok(())
 }
 
-/// Statuses whose request file is gone: unfinished ones were cancelled
-/// while no worker was watching, final ones past the newest listed are
-/// deleted (`request::sweep`, one status file at a time). Then playlist
-/// conflict copies that are due are merged (the worker does not know its
-/// Syncthing device ID, so it merges copies 10 minutes old).
 fn sweep(root: &Path, bases: &Bases) {
     let done = request::sweep(root);
     for id in &done.cancelled {
@@ -230,9 +207,6 @@ fn sweep(root: &Path, bases: &Bases) {
     }
 }
 
-/// A request file that cannot be read or parsed (or is not a regular file)
-/// can never be processed: report it and remove it so it does not block the
-/// queue. Removing a symlink removes the link, never its target.
 fn fail_invalid(root: &Path, id: &str, err: &str) {
     let mut req = Request::new("", None, false, "");
     req.id = id.into();

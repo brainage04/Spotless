@@ -55,7 +55,6 @@ import io.github.brainage04.tunemesh.ui.theme.Surface
 import io.github.brainage04.tunemesh.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
-/** Share target for links from YouTube, YouTube Music, Spotify and browsers: queues a download request. */
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,10 +72,7 @@ class ShareActivity : ComponentActivity() {
     }
 
     companion object {
-        /**
-         * The first URL in the shared text, or the whole text as a search ([DownloadInputs.sharedInput]). Read as a CharSequence: apps may
-         * share styled text (a Spanned), for which getStringExtra returns null.
-         */
+        // Read EXTRA_TEXT as CharSequence because getStringExtra returns null for styled Spanned text.
         fun sharedInput(intent: Intent?): String =
             DownloadInputs.sharedInput(intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
     }

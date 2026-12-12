@@ -1,6 +1,3 @@
-//! A small client for Syncthing's REST API, used by the setup assistant to
-//! share the library folder. All calls block; run them off the main thread.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,24 +6,16 @@ use serde_json::{Value, json};
 
 use crate::config;
 
-/// Folder ID every TuneMesh device uses for the library.
 pub const FOLDER_ID: &str = "tunemesh";
 pub const FOLDER_LABEL: &str = "TuneMesh";
 pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:8384";
 
-/// Where to reach Syncthing's REST API.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Endpoint {
-    /// `http(s)://host:port`, no trailing slash.
     pub base: String,
     pub api_key: String,
 }
 
-/// The `config.xml` files Syncthing may use, most likely first. Syncthing
-/// keeps using `~/.config/syncthing` when it already holds a configuration,
-/// otherwise it uses `~/.local/state/syncthing`. Inside Flatpak the host's
-/// XDG folders come from `HOST_XDG_*`; under Snap `SNAP_REAL_HOME` is the
-/// real home folder.
 pub fn config_candidates() -> Vec<PathBuf> {
     let home = config::real_home();
     let env_dir = |name: &str| {
@@ -54,7 +43,6 @@ pub fn config_candidates() -> Vec<PathBuf> {
     dirs
 }
 
-/// Reads the GUI address and API key from a Syncthing `config.xml`.
 pub fn endpoint_from_config(xml: &str) -> Option<Endpoint> {
     let doc = roxmltree::Document::parse(xml).ok()?;
     let gui = doc
@@ -75,8 +63,6 @@ pub fn endpoint_from_config(xml: &str) -> Option<Endpoint> {
     Some(Endpoint { base, api_key })
 }
 
-/// Turns a GUI address (`127.0.0.1:8384`, `0.0.0.0:8384`, `[::]:8384`,
-/// `http://host:port/`) into a base URL. Unix sockets are not supported.
 pub fn normalize_address(address: &str, tls: bool) -> Option<String> {
     let address = address.trim().trim_end_matches('/');
     if address.is_empty() || address.starts_with("unix") || address.starts_with('/') {
@@ -87,7 +73,6 @@ pub fn normalize_address(address: &str, tls: bool) -> Option<String> {
         Some(_) => return None,
         None => (if tls { "https" } else { "http" }, address),
     };
-    // Listening on every address: talk to it over loopback.
     let rest = if let Some(port) = rest.strip_prefix("0.0.0.0:") {
         format!("127.0.0.1:{port}")
     } else if let Some(port) = rest.strip_prefix("[::]:") {
@@ -100,8 +85,6 @@ pub fn normalize_address(address: &str, tls: bool) -> Option<String> {
     Some(format!("{scheme}://{rest}"))
 }
 
-/// The host of a base URL (`scheme://[userinfo@]host[:port][/...]`),
-/// without brackets around an IPv6 literal.
 fn url_host(base: &str) -> Option<&str> {
     let rest = base.split_once("://")?.1;
     let authority = rest.split(['/', '?', '#']).next()?;
@@ -113,8 +96,6 @@ fn url_host(base: &str) -> Option<&str> {
     Some(host_port.split_once(':').map_or(host_port, |(h, _)| h))
 }
 
-/// Whether `base` names this machine: a loopback IP literal or exactly
-/// `localhost`. Only then is Syncthing's self-signed certificate accepted.
 fn is_loopback(base: &str) -> bool {
     match url_host(base) {
         Some(h) => match h.parse::<std::net::IpAddr>() {
@@ -127,9 +108,7 @@ fn is_loopback(base: &str) -> bool {
 
 #[derive(Debug)]
 pub enum Error {
-    /// Nothing answers at the address.
     Unreachable(String),
-    /// Syncthing answered but refused the API key.
     Forbidden,
     Other(String),
 }
@@ -172,31 +151,24 @@ pub struct Device {
     pub name: String,
 }
 
-/// What the setup assistant shows once connected.
 #[derive(Debug, Clone)]
 pub struct Overview {
     pub my_id: String,
     pub version: String,
     pub folder: Option<Folder>,
-    /// Other devices the TuneMesh folder is shared with, with their names.
     pub shared_with: Vec<Device>,
 }
 
 impl Client {
     pub fn new(ep: Endpoint) -> Self {
-        // Syncthing's GUI certificate is self-signed; skip verification only
-        // when talking to this machine.
         let tls = ureq::tls::TlsConfig::builder()
             .disable_verification(is_loopback(&ep.base))
             .build();
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(5)))
             .http_status_as_error(false)
-            // The API key travels in a header: never follow a redirect,
-            // which could carry it to another origin.
+            // Disable redirects and HTTP(S)_PROXY so the local Syncthing API key never leaks off-host.
             .max_redirects(0)
-            // Never send the key through a proxy from HTTP(S)_PROXY or
-            // ALL_PROXY: Syncthing is local, and TLS checks may be off.
             .proxy(None)
             .tls_config(tls)
             .build()
@@ -212,7 +184,6 @@ impl Client {
         format!("{}{path}", self.ep.base)
     }
 
-    /// Sends a request; `Ok(None)` for 404.
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Option<Value>, Error> {
         let url = self.url(path);
         let key = self.ep.api_key.as_str();
@@ -230,8 +201,6 @@ impl Client {
             other => Error::Other(other.to_string()),
         })?;
         let status = resp.status().as_u16();
-        // A body cut short (connection closed early) is a failure, never an
-        // empty success.
         let text = resp.body_mut().read_to_string().map_err(|e| {
             Error::Other(format!(
                 "Syncthing's answer to {method} {path} was cut short: {e}"
@@ -245,7 +214,6 @@ impl Client {
             300..=399 => Err(Error::Other(format!(
                 "Syncthing answered {status} (a redirect) to {method} {path}; check the address"
             ))),
-            // Only a lookup can find nothing; a write that gets 404 failed.
             404 if method == "GET" => Ok(None),
             401 | 403 => Err(Error::Forbidden),
             _ => Err(Error::Other(format!(
@@ -305,7 +273,6 @@ impl Client {
         })
     }
 
-    /// Adds the `tunemesh` folder at `path`, shared with no other device yet.
     pub fn create_folder(&self, path: &Path, my_id: &str) -> Result<(), Error> {
         let body = json!({
             "id": FOLDER_ID,
@@ -322,7 +289,6 @@ impl Client {
         .map(drop)
     }
 
-    /// Checks and normalises a device ID the user typed.
     pub fn check_device_id(&self, id: &str) -> Result<String, Error> {
         let id: String = id.chars().filter(|c| !c.is_whitespace()).collect();
         let q: String = id
@@ -339,7 +305,6 @@ impl Client {
         }
     }
 
-    /// Adds `device` (if new) and shares the `tunemesh` folder with it.
     pub fn share_with(&self, device_id: &str, name: &str) -> Result<String, Error> {
         let id = self.check_device_id(device_id)?;
         if id == self.my_id()? {
@@ -373,18 +338,15 @@ impl Client {
     }
 }
 
-/// The result of looking for a running Syncthing.
 #[derive(Debug)]
 pub enum Probe {
     Connected(Client, Overview),
-    /// A configuration exists (or Syncthing is installed) but nothing answers.
     NotRunning {
         installed: bool,
         config: Option<PathBuf>,
         address: Option<String>,
     },
     NotInstalled,
-    /// Syncthing runs but its API key could not be read or was refused.
     NeedKey {
         reason: String,
         address: Option<String>,
@@ -399,8 +361,6 @@ impl std::fmt::Debug for Client {
     }
 }
 
-/// Finds Syncthing: `manual` (address and key pasted by the user) if given,
-/// else every readable `config.xml` in turn.
 pub fn probe(manual: Option<Endpoint>) -> Probe {
     let installed = gtk::glib::find_program_in_path("syncthing").is_some();
     let mut configs: Vec<(Option<PathBuf>, Endpoint)> = Vec::new();
@@ -419,7 +379,6 @@ pub fn probe(manual: Option<Endpoint>) -> Probe {
             }
         }
     }
-    // Without a connection, report what the most likely configuration says.
     let mut first = None;
     for (path, ep) in configs {
         let address = Some(ep.base.clone());
@@ -453,10 +412,6 @@ pub fn probe(manual: Option<Endpoint>) -> Probe {
     }
 }
 
-/// This device's Syncthing device ID, from the first Syncthing that answers
-/// at an address and key in a readable `config.xml`; `None` when none does.
-/// Blocks (each try is limited to the client's timeout): call it off the
-/// main loop.
 #[cfg(not(test))]
 pub fn local_device_id() -> Option<String> {
     device_id_from(config_candidates())
@@ -470,7 +425,6 @@ fn device_id_from(configs: impl IntoIterator<Item = PathBuf>) -> Option<String> 
         .find_map(|ep| Client::new(ep).my_id().ok())
 }
 
-/// Install hints, the user's distribution first (from `/etc/os-release`).
 pub fn install_hints() -> Vec<(&'static str, &'static str)> {
     let hints = [
         (

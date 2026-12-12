@@ -1,12 +1,3 @@
-//! Symlink-safe file access below the library root.
-//!
-//! Any device that shares the Syncthing folder can put symbolic links into
-//! it. Every file and directory TuneMesh opens below the root therefore goes
-//! through a [`Dir`] handle and `openat` with `O_NOFOLLOW`: a symlink, or
-//! anything that is not a regular file or directory where one is expected, is
-//! refused instead of followed. The root itself is opened normally, since the
-//! user chose it.
-
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -17,7 +8,6 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 
 use crate::atomic::TMP_PREFIX;
 
-/// What a directory entry is, without following symlinks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     File,
@@ -26,9 +16,6 @@ pub enum Kind {
     Other,
 }
 
-/// Raises the open-file soft limit to the hard limit (often 1024 against
-/// 524288), so library walks and the app's other files never compete for
-/// the last descriptors. Call once at startup; errors are ignored.
 pub fn raise_fd_limit() {
     use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
     let limit = getrlimit(Resource::Nofile);
@@ -54,18 +41,14 @@ impl Kind {
     }
 }
 
-/// Size and modification time of a directory entry (not following symlinks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Meta {
     pub kind: Kind,
     pub len: u64,
-    /// Seconds since the Unix epoch.
     pub mtime: i64,
-    /// Nanoseconds within that second.
     pub mtime_nsec: u32,
 }
 
-/// An open directory; all operations are relative to it.
 #[derive(Debug)]
 pub struct Dir {
     fd: OwnedFd,
@@ -75,7 +58,6 @@ fn invalid(msg: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg)
 }
 
-/// Refuses anything but a single, ordinary path component.
 fn component(name: &str) -> io::Result<&str> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
         return Err(invalid(format!("not a single file name: {name:?}")));
@@ -83,7 +65,6 @@ fn component(name: &str) -> io::Result<&str> {
     Ok(name)
 }
 
-/// Splits a relative `/`-separated path into checked components.
 fn components(rel: &str) -> io::Result<Vec<&str>> {
     rel.split('/')
         .filter(|c| !c.is_empty())
@@ -98,8 +79,6 @@ fn refused(name: &str, what: &str) -> io::Error {
     )
 }
 
-/// Maps the errors `O_NOFOLLOW`/`O_DIRECTORY` give for a symlink or a
-/// non-directory to a clear refusal.
 fn map_open_err(e: rustix::io::Errno, name: &str, dir: bool) -> io::Error {
     if e == rustix::io::Errno::LOOP || (e == rustix::io::Errno::NOTDIR && dir) {
         refused(
@@ -122,7 +101,6 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 impl Dir {
-    /// Opens the directory at `path`, following symlinks in `path` itself.
     pub fn open(path: &Path) -> io::Result<Self> {
         let fd = rustix::fs::open(
             path,
@@ -154,9 +132,6 @@ impl Dir {
         }
     }
 
-    /// Opens the subdirectory `rel` (`/`-separated, relative). Every
-    /// component must be a real directory; with `create`, missing ones are
-    /// created.
     pub fn sub(&self, rel: &str, create: bool) -> io::Result<Self> {
         if !rel.is_empty() && !rel.contains('/') {
             return self.child_dir(component(rel)?, create);
@@ -174,8 +149,6 @@ impl Dir {
         })
     }
 
-    /// Takes an exclusive `flock` on this directory, waiting for it; held
-    /// until this `Dir` (and every clone of its descriptor) is closed.
     pub fn lock_exclusive(&self) -> io::Result<()> {
         loop {
             match rustix::fs::flock(&self.fd, rustix::fs::FlockOperation::LockExclusive) {
@@ -185,7 +158,6 @@ impl Dir {
         }
     }
 
-    /// The directory holding `rel` and the final component's name.
     fn parent_of<'a>(&self, rel: &'a str, create: bool) -> io::Result<(Self, &'a str)> {
         let comps = components(rel)?;
         let (name, dirs) = comps
@@ -198,8 +170,6 @@ impl Dir {
         Ok((dir, name))
     }
 
-    /// Opens the regular file at `rel` for reading; symlinks anywhere on the
-    /// way, FIFOs and devices are refused.
     pub fn open_file(&self, rel: &str) -> io::Result<File> {
         let (file, _) = if !rel.contains('/') {
             self.open_direct_file(rel, true)?
@@ -210,12 +180,9 @@ impl Dir {
         Ok(file)
     }
 
-    /// Opens a single direct child regular file without following symlinks.
-    /// When `clear_nonblock` is true, clears `O_NONBLOCK` after confirming it
-    /// is a regular file (public callers may pass the fd to external code).
+    // O_NONBLOCK prevents openat(2) from blocking on a FIFO before fstat rejects non-regular files.
     fn open_direct_file(&self, name: &str, clear_nonblock: bool) -> io::Result<(File, Meta)> {
         let name = component(name)?;
-        // O_NONBLOCK keeps a FIFO from blocking the open; it is refused below.
         let fd = rustix::fs::openat(
             &self.fd,
             name,
@@ -241,15 +208,11 @@ impl Dir {
         Ok((File::from(fd), meta))
     }
 
-    /// Opens a direct child regular file for internal read-only scanning,
-    /// returning its `fstat` metadata so callers need no second stat syscall.
-    /// `O_NONBLOCK` is left set: Linux `open(2)` documents it has no effect on
-    /// regular files, and `fstat` above already proved this fd is one.
+    // O_NONBLOCK stays set on internal scan fds because Linux open(2) ignores it on regular files.
     pub(crate) fn open_regular_with_meta(&self, name: &str) -> io::Result<(File, Meta)> {
         self.open_direct_file(name, false)
     }
 
-    /// Reads the regular file `rel`, refusing files larger than `max` bytes.
     pub fn read(&self, rel: &str, max: u64) -> io::Result<Vec<u8>> {
         let (file, meta) = if !rel.contains('/') {
             self.open_direct_file(rel, false)?
@@ -257,7 +220,6 @@ impl Dir {
             let (dir, name) = self.parent_of(rel, false)?;
             dir.open_direct_file(name, false)?
         };
-        // Sized from the file, so reading does not double the buffer.
         let len = meta.len.min(max + 1);
         let mut bytes = Vec::with_capacity(len as usize + 1);
         file.take(max + 1).read_to_end(&mut bytes)?;
@@ -270,14 +232,11 @@ impl Dir {
         Ok(bytes)
     }
 
-    /// What `name` is, without following a symlink.
     pub fn kind(&self, name: &str) -> io::Result<Kind> {
         let stat = rustix::fs::statat(&self.fd, component(name)?, AtFlags::SYMLINK_NOFOLLOW)?;
         Ok(Kind::from_type(FileType::from_raw_mode(stat.st_mode)))
     }
 
-    /// Kind, size and modification time of `name`, without following a
-    /// symlink.
     pub fn metadata(&self, name: &str) -> io::Result<Meta> {
         let st = rustix::fs::statat(&self.fd, component(name)?, AtFlags::SYMLINK_NOFOLLOW)?;
         Ok(Meta {
@@ -288,13 +247,10 @@ impl Dir {
         })
     }
 
-    /// Opens the subdirectory `name` of this directory; a symlink (or
-    /// anything but a directory) is refused.
     pub fn child(&self, name: &str) -> io::Result<Self> {
         self.child_dir(component(name)?, false)
     }
 
-    /// Whether `rel` exists as a regular file (no symlinks on the way).
     pub fn is_file(&self, rel: &str) -> bool {
         if !rel.contains('/') {
             return self.kind(rel).is_ok_and(|k| k == Kind::File);
@@ -304,18 +260,14 @@ impl Dir {
             .is_ok_and(|k| k == Kind::File)
     }
 
-    /// Size of the regular file `rel`.
     pub fn file_len(&self, rel: &str) -> io::Result<u64> {
         Ok(self.open_file(rel)?.metadata()?.len())
     }
 
-    /// Entry names (valid UTF-8 only) with their kinds, `.` and `..` excluded.
     pub fn entries(&self) -> io::Result<Vec<(String, Kind)>> {
         self.entries_up_to(usize::MAX).map(|(v, _)| v)
     }
 
-    /// At most `max` entries of this directory (in directory order), and
-    /// whether that was all of them.
     pub fn entries_up_to(&self, max: usize) -> io::Result<(Vec<(String, Kind)>, bool)> {
         let mut out = Vec::new();
         for entry in rustix::fs::Dir::read_from(&self.fd)? {
@@ -342,9 +294,6 @@ impl Dir {
         Ok((out, true))
     }
 
-    /// Atomically replaces the file `name` in this directory with
-    /// `contents`: writes `.~tunemesh-<random>.tmp`, then renames it over
-    /// `name`. A symlink at `name` is replaced, never followed.
     pub fn write_atomic(&self, name: &str, contents: &[u8]) -> io::Result<()> {
         let name = component(name)?;
         let (tmp, mut file) = self.create_temp()?;
@@ -360,7 +309,6 @@ impl Dir {
         result
     }
 
-    /// Writes `rel` atomically, creating missing parent directories.
     pub fn write_atomic_at(&self, rel: &str, contents: &[u8]) -> io::Result<()> {
         let (dir, name) = self.parent_of(rel, true)?;
         dir.write_atomic(name, contents)
@@ -382,28 +330,20 @@ impl Dir {
         }
     }
 
-    /// Removes the directory entry `name` (a symlink itself, never its target).
     pub fn remove_file(&self, name: &str) -> io::Result<()> {
         rustix::fs::unlinkat(&self.fd, component(name)?, AtFlags::empty()).map_err(io::Error::from)
     }
 
-    /// Removes the empty subdirectory `name` (a symlink is refused).
     pub fn remove_dir(&self, name: &str) -> io::Result<()> {
         rustix::fs::unlinkat(&self.fd, component(name)?, AtFlags::REMOVEDIR)
             .map_err(io::Error::from)
     }
 
-    /// Renames `from` to `to` inside this directory, replacing `to`.
     pub fn rename(&self, from: &str, to: &str) -> io::Result<()> {
         rustix::fs::renameat(&self.fd, component(from)?, &self.fd, component(to)?)
             .map_err(io::Error::from)
     }
 
-    /// Moves the file at `from` (outside the library) to `name` in this
-    /// directory without replacing anything there and without ever exposing
-    /// a partial file: a rename on one filesystem, otherwise a copy into a
-    /// temporary file that is then renamed into place. Fails with
-    /// `AlreadyExists` when `name` exists.
     pub fn move_in(&self, from: &Path, name: &str) -> io::Result<()> {
         let name = component(name)?;
         match rename_noreplace(rustix::fs::CWD, from.as_os_str(), &self.fd, name.as_ref()) {
@@ -436,15 +376,12 @@ impl Dir {
         std::fs::remove_file(from)
     }
 
-    /// Bytes available to unprivileged users on this directory's filesystem.
     pub fn free_space(&self) -> io::Result<u64> {
         let s = rustix::fs::fstatvfs(&self.fd)?;
         Ok(s.f_bavail.saturating_mul(s.f_frsize))
     }
 }
 
-/// `renameat2(RENAME_NOREPLACE)`, with a fallback for filesystems that do
-/// not support the flag.
 fn rename_noreplace(
     from_dir: impl std::os::fd::AsFd,
     from: &OsStr,
@@ -460,12 +397,6 @@ fn rename_noreplace(
     }
 }
 
-/// `rename_noreplace` where the filesystem lacks `RENAME_NOREPLACE` (some
-/// FUSE and network filesystems): a hard link at the new name, which fails
-/// when the name exists, then the old name removed, so a file another
-/// process creates at the new name meanwhile is never replaced. Only where
-/// hard links are not supported either is it a check-then-rename, which
-/// replaces a file created between the check and the rename.
 fn rename_noreplace_without_flag(
     from_dir: impl std::os::fd::AsFd,
     from: &OsStr,

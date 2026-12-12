@@ -1,6 +1,3 @@
-//! SIGTERM/SIGINT: stop cleanly. The handler only sets a flag; the main loop
-//! and running downloads poll it.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,7 +21,6 @@ pub fn stop_requested() -> bool {
     STOP.load(Ordering::SeqCst)
 }
 
-/// Sleeps up to `d`, returning early when a stop is requested.
 pub fn sleep(d: Duration) {
     let end = Instant::now() + d;
     while !stop_requested() {

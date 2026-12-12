@@ -1,14 +1,3 @@
-//! One downloader per library (contract: "One downloader per library").
-//!
-//! The active worker rewrites `.tunemesh/worker.json` every minute. A worker
-//! that finds another worker's heartbeat younger than three minutes stays
-//! idle and checks again on every poll; it takes over once that heartbeat
-//! goes stale (or at once when the other worker runs on this machine, in the
-//! same process-id namespace, and its process is gone). An active worker that finds someone else's fresh
-//! heartbeat in the file (two workers started at once, and Syncthing kept
-//! the other's write) stops after handing its current request back to the
-//! queue.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,7 +10,6 @@ use crate::{config, log, signals};
 
 static LOST: AtomicBool = AtomicBool::new(false);
 
-/// Whether this worker lost the downloader role while working.
 pub fn lost() -> bool {
     LOST.load(Ordering::SeqCst)
 }
@@ -31,7 +19,6 @@ struct State {
     me: WorkerInfo,
     active: bool,
     last_beat: Option<Instant>,
-    /// Device last reported as the downloader, to log changes only.
     waiting_for: Option<String>,
 }
 
@@ -56,14 +43,10 @@ impl State {
         other.instance == self.me.instance
     }
 
-    /// Whether `other` (fresh) keeps this worker from downloading.
     fn blocks(&self, other: &WorkerInfo) -> bool {
         if self.is_me(other) || !other.is_fresh() {
             return false;
         }
-        // Another worker on this machine whose process is gone has crashed.
-        // Device names are not unique, so only the machine id counts; a
-        // heartbeat without one is honoured until it goes stale.
         other.machine.is_empty() || other.machine != self.me.machine || pid_alive(other.pid)
     }
 
@@ -75,8 +58,6 @@ impl State {
         self.last_beat = Some(Instant::now());
     }
 
-    /// Heartbeat while active: yields when another worker's beat is in the
-    /// file.
     fn beat(&mut self) {
         if let Some(other) = worker::read(&self.root)
             && self.blocks(&other)
@@ -126,8 +107,6 @@ impl Leader {
         leader
     }
 
-    /// One heartbeat-thread step: beats when due, never after a stop was
-    /// requested or the role released.
     fn tick(&self) {
         let mut s = self.lock();
         if !signals::stop_requested()
@@ -143,8 +122,6 @@ impl Leader {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether this worker may process requests now; takes over the role when
-    /// no other worker holds it.
     pub fn may_work(&self) -> bool {
         let mut s = self.lock();
         if s.active {
@@ -167,10 +144,8 @@ impl Leader {
         true
     }
 
-    /// On exit: removes `worker.json` if it is still ours.
     pub fn release(&self) {
         let mut s = self.lock();
-        // The heartbeat thread must not write the file again.
         s.active = false;
         if worker::read(&s.root).is_some_and(|w| s.is_me(&w)) {
             let _ = worker::remove(&s.root);

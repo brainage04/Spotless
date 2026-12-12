@@ -138,11 +138,9 @@ fun DownloadsScreen(contentPadding: PaddingValues) {
     }
 }
 
-/** "Save playlists" as the user set it, or its default for what is pasted. */
 fun effectiveSaveAsPlaylists(input: String, choice: Boolean?): Boolean =
     choice ?: DownloadInputs.saveAsPlaylistsByDefault(DownloadInputs.lines(input))
 
-/** Which device downloads requests, from `.tunemesh/worker.json`. Shared by the Downloads tab and the share sheet. */
 @Composable
 fun DownloaderBanner(downloader: Downloader, modifier: Modifier = Modifier) {
     val active = downloader is Downloader.Active
@@ -165,7 +163,6 @@ fun DownloaderBanner(downloader: Downloader, modifier: Modifier = Modifier) {
     }
 }
 
-/** Shared by the Downloads tab and the share sheet. [saveAsPlaylists] null means "the default for [input]". */
 @Composable
 fun RequestForm(
     hasAccess: Boolean,

@@ -1,5 +1,3 @@
-//! The application object: window layout, navigation, shared services.
-
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -16,8 +14,6 @@ use crate::player::{Change, Player};
 use crate::store::{Store, StoreChange};
 use crate::ui;
 
-/// Longest search text kept; longer input (typed, pasted or sent over
-/// D-Bus) is cut here.
 pub const MAX_SEARCH_CHARS: usize = 200;
 
 pub fn cap_search(text: &str) -> String {
@@ -26,13 +22,9 @@ pub fn cap_search(text: &str) -> String {
 
 pub const APP_ID: &str = "io.github.brainage04.TuneMesh";
 
-/// The app's colour scheme, style sheets and icons, for the default display
-/// (on application startup).
 pub fn load_style() {
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     let display = gdk::Display::default().expect("display");
-    // libadwaita 1.6 moved its named colours to CSS variables; 1.5 still
-    // uses @define-color.
     let colors = if adw::minor_version() >= 6 {
         "colors.css"
     } else {
@@ -51,14 +43,9 @@ pub fn load_style() {
     gtk::Window::set_default_icon_name(APP_ID);
 }
 
-/// Narrowest window, in pixels: about a tiled half of a 1366-pixel screen.
 const MIN_WIDTH: i32 = 600;
-/// Lowest window, in pixels: fits a 1280 x 800 screen at 200 % scale
-/// (400 logical pixels) under a title bar.
 const MIN_HEIGHT: i32 = 360;
-/// Up to this width (sp) the queue opens over the page instead of beside it.
 const QUEUE_BESIDE: u32 = 1180;
-/// Up to this width (sp) the library sidebar folds away as well.
 const SIDEBAR_BESIDE: u32 = 900;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,17 +55,14 @@ pub enum Route {
     Albums,
     Artists,
     Playlists,
-    /// Album key (`artist \x1f album`).
     Album(String),
     Artist(String),
-    /// Playlist name; Liked Songs included.
     Playlist(String),
     Downloads,
     Settings,
 }
 
 impl Route {
-    /// Parses the textual form used by the `app.navigate` action.
     pub fn parse(app: &App, s: &str) -> Option<Route> {
         let (kind, arg) = s.split_once(':').unwrap_or((s, ""));
         let lib = app.store.library();
@@ -104,20 +88,15 @@ impl Route {
     }
 }
 
-/// A built page: its root widget and the scroller whose position survives
-/// rebuilds.
 pub struct Page {
     pub widget: gtk::Widget,
     pub scroller: Option<gtk::ScrolledWindow>,
 }
 
-/// Closing the window while the downloader is on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CloseCheck {
     Idle,
-    /// The pending requests are being counted.
     Counting,
-    /// None are left: the window closes.
     Closing,
 }
 
@@ -130,13 +109,9 @@ pub struct App {
     pub player: Rc<Player>,
     pub covers: Rc<Covers>,
     pub downloader: Rc<Downloader>,
-    /// Held while the window is closed but downloads are still running.
     background: RefCell<Option<gio::ApplicationHoldGuard>>,
     background_timer: RefCell<Option<glib::SourceId>>,
-    /// Where closing the window stands: the pending downloads are counted
-    /// on a thread before it closes.
     close_check: Cell<CloseCheck>,
-    /// Set while the background mode's pending count runs.
     background_check: Cell<bool>,
     pub toasts: adw::ToastOverlay,
     content: gtk::Box,
@@ -147,12 +122,9 @@ pub struct App {
     hist_pos: Cell<usize>,
     scroller: RefCell<Option<gtk::ScrolledWindow>>,
     sidebar: RefCell<Option<Rc<ui::sidebar::Sidebar>>>,
-    /// The queue panel beside (or, in a narrow window, over) the page.
     pub queue_split: adw::OverlaySplitView,
-    /// The library sidebar beside (or, in a narrow window, over) the rest.
     library_split: adw::OverlaySplitView,
     queue_panel: RefCell<Option<Rc<ui::queue::QueuePanel>>>,
-    /// Live track lists, refreshed in place on like/now-playing changes.
     track_lists: RefCell<Vec<Weak<ui::tracklist::Shared>>>,
     search_timer: RefCell<Option<glib::SourceId>>,
 }
@@ -170,14 +142,10 @@ impl App {
             .title("TuneMesh")
             .default_width(1280)
             .default_height(820)
-            // Narrow windows (a tiled half screen) fold the sidebar and the
-            // queue over the page; see the breakpoints in build_window.
             .width_request(MIN_WIDTH)
             .height_request(MIN_HEIGHT)
             .build();
         window.add_css_class("tunemesh");
-        // Drawn on the CPU (no GPU, or GSK_RENDERER=cairo): see `.tm-software`
-        // in style.css.
         window.connect_realize(|w| {
             if w.renderer()
                 .is_some_and(|r| r.is::<gtk::gsk::CairoRenderer>())
@@ -228,8 +196,6 @@ impl App {
             sidebar: RefCell::new(None),
             queue_split: adw::OverlaySplitView::builder()
                 .sidebar_position(gtk::PackType::End)
-                // The panes' contents take the width the split view gives
-                // them; a wider minimum inside would overflow the pane.
                 .min_sidebar_width(300.0)
                 .max_sidebar_width(340.0)
                 .show_sidebar(false)
@@ -297,7 +263,6 @@ impl App {
         self.library_split.set_vexpand(true);
         let body = &self.library_split;
 
-        // In a narrow window the sidebar folds away behind this button.
         let sidebar_btn = gtk::ToggleButton::builder()
             .icon_name("sidebar-show-symbolic")
             .tooltip_text("Your Library")
@@ -328,7 +293,6 @@ impl App {
         narrow.add_setter(&self.library_split, "collapsed", Some(&true.to_value()));
 
         let bar = ui::nowplaying::NowPlaying::new(self);
-        // Narrow: the slider goes; the volume button still mutes and unmutes.
         narrow.add_setter(&bar.volume, "visible", Some(&false.to_value()));
         self.window.add_breakpoint(narrow);
 
@@ -383,7 +347,6 @@ impl App {
             }
         });
 
-        // Space toggles playback unless a text field has focus.
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let app = self.clone();
@@ -410,8 +373,6 @@ impl App {
             match app.close_check.get() {
                 CloseCheck::Counting => return glib::Propagation::Stop,
                 CloseCheck::Idle if app.downloader.is_on() => {
-                    // Counting the requests reads a folder another device
-                    // fills: never on the main loop.
                     app.close_check.set(CloseCheck::Counting);
                     let weak = app.me.clone();
                     app.downloader.pending_work(move |n| {
@@ -520,14 +481,11 @@ impl App {
         a.set_accels_for_action("app.quit", &["<Control>q"]);
     }
 
-    // ---- navigation --------------------------------------------------
-
     pub fn route(&self) -> Route {
         self.history.borrow()[self.hist_pos.get()].clone()
     }
 
     pub fn navigate(&self, route: Route) {
-        // Picking a page in the folded sidebar closes it.
         if self.library_split.is_collapsed() {
             self.library_split.set_show_sidebar(false);
         }
@@ -544,7 +502,6 @@ impl App {
         self.show_current();
     }
 
-    /// Replaces the current history entry (used while typing a search).
     fn replace(&self, route: Route) {
         self.history.borrow_mut()[self.hist_pos.get()] = route;
         self.show_current();
@@ -569,7 +526,6 @@ impl App {
         if let Some(id) = self.search_timer.borrow_mut().take() {
             id.remove();
         }
-        // Clearing the box when leaving the search page must not navigate back.
         if text.is_empty() && !matches!(self.route(), Route::Search(_)) {
             return;
         }
@@ -606,10 +562,7 @@ impl App {
     }
 
     fn set_page(&self, page: Page) {
-        // A page removed while the keyboard focus is inside it is never
-        // freed (GTK 4.22 keeps its scrolled window and the focus chain
-        // below it alive). Take the focus out first and give it to the new
-        // page.
+        // Clear keyboard focus before removing a page because GTK 4.22 leaks the scrolled window and focus chain otherwise.
         let focus = gtk::prelude::GtkWindowExt::focus(&self.window)
             .is_some_and(|f| f.is_ancestor(&self.content));
         if focus {
@@ -627,7 +580,6 @@ impl App {
         trim_heap_soon();
     }
 
-    /// Rebuilds the current page, keeping its scroll position.
     pub fn refresh(&self) {
         let value = self
             .scroller
@@ -638,8 +590,6 @@ impl App {
         if let (Some(v), Some(s)) = (value, self.scroller.borrow().clone())
             && v > 0.0
         {
-            // The new page has no size yet (a playlist's entries even arrive
-            // from a thread): restore once it is tall enough.
             let handler: Rc<RefCell<Option<glib::SignalHandlerId>>> = Rc::default();
             let h = handler.clone();
             let id = s.vadjustment().connect_upper_notify(move |adj| {
@@ -702,8 +652,6 @@ impl App {
         }
     }
 
-    // ---- shared helpers ------------------------------------------------
-
     pub fn register_track_list(&self, shared: &Rc<ui::tracklist::Shared>) {
         let mut v = self.track_lists.borrow_mut();
         v.retain(|w| w.strong_count() > 0);
@@ -736,8 +684,6 @@ impl App {
 
     pub fn toast(&self, text: &str) {
         let toast = adw::Toast::new(&tunemesh_core::limits::clip_line(text));
-        // Toasts are markup by default; messages carry playlist names, paths
-        // and error text from synced files.
         toast.set_use_markup(false);
         toast.set_timeout(3);
         self.toasts.add_toast(toast);
@@ -748,8 +694,6 @@ impl App {
         self.toast(&format!("{context}: {e}"));
     }
 
-    /// The callback for a background store edit: shows `context` and the
-    /// error if it failed.
     pub fn on_error(&self, context: &'static str) -> impl FnOnce(std::io::Result<()>) + 'static {
         let me = self.me.clone();
         move |result| {
@@ -759,7 +703,6 @@ impl App {
         }
     }
 
-    /// Switches to another library folder and remembers it.
     pub fn set_library_path(&self, path: PathBuf) {
         let mut config = self.config.borrow_mut();
         config.library_path = path.clone();
@@ -776,7 +719,6 @@ impl App {
         self.toast("Library folder changed");
     }
 
-    /// Points history entries at a renamed playlist and re-shows the page.
     pub fn playlist_renamed(&self, old: &str, new: &str) {
         for r in self.history.borrow_mut().iter_mut() {
             if *r == Route::Playlist(old.to_owned()) {
@@ -791,8 +733,6 @@ impl App {
         self.window.present();
     }
 
-    /// Saves playback state and queued playlist edits, stops the downloader
-    /// and quits.
     pub fn quit(&self) {
         self.leave_background();
         self.player.shutdown();
@@ -801,7 +741,6 @@ impl App {
         self.gtk_app.quit();
     }
 
-    /// Turns the built-in downloader on or off and remembers it.
     pub fn set_downloader(&self, on: bool) {
         if self.config.borrow().downloader != on {
             let mut config = self.config.borrow_mut();
@@ -815,10 +754,6 @@ impl App {
         self.downloader.set_enabled(on);
     }
 
-    // ---- running in the background --------------------------------------
-
-    /// The window is being closed while this device still has `n` downloads
-    /// to finish: offer to keep downloading in the background.
     fn ask_background(&self, n: usize) {
         let dialog = adw::AlertDialog::new(
             Some("Downloads are still running"),
@@ -866,7 +801,6 @@ impl App {
             let Some(app) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
-            // The count runs on a thread; one at a time.
             if !app.background_check.replace(true) {
                 let weak = app.me.clone();
                 app.downloader.pending_work(move |n| {
@@ -892,11 +826,6 @@ impl App {
     }
 }
 
-/// `child` in a pane that may be allocated smaller than the child's minimum
-/// (the window's minimum height leaves a short pane on a 400-pixel screen).
-/// While a split view animates its sidebar (or the window shrinks past a
-/// breakpoint) it briefly gives the pane less than that, which GTK reports
-/// as a critical; the clipped frame is never seen.
 fn shrinkable(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::External)
@@ -907,10 +836,7 @@ fn shrinkable(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .build()
 }
 
-/// Returns the memory freed by the pages just left to the system, a moment
-/// after a page change. glibc keeps freed heap memory for reuse; with large
-/// pages (a 40,000-track album, 200 download requests) that is hundreds of
-/// megabytes the process would hold until exit.
+// malloc_trim returns freed arenas after large pages (40k-track albums) that glibc otherwise retains.
 fn trim_heap_soon() {
     thread_local! {
         static PENDING: Cell<bool> = const { Cell::new(false) };
@@ -925,15 +851,12 @@ fn trim_heap_soon() {
     });
 }
 
-/// What the GUI tests look at.
 #[cfg(test)]
 impl App {
-    /// The root widget of the page shown.
     pub fn page_widget(&self) -> Option<gtk::Widget> {
         self.content.first_child()
     }
 
-    /// The queue panel's widget.
     pub fn queue_widget(&self) -> gtk::Widget {
         let q = self.queue_panel.borrow();
         q.as_ref().expect("queue panel").widget.clone().upcast()

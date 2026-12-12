@@ -16,10 +16,6 @@ import java.util.Collections
 import java.util.Locale
 import kotlin.math.max
 
-/**
- * Album art: the embedded picture, else `cover.jpg`/`folder.jpg`/... next to the track. Extracted art is stored once as a [DISK_SIZE] JPEG
- * in the app cache; decoded bitmaps live in a memory LRU per requested size.
- */
 class CoverLoader(private val directory: File) {
     private val memory =
         object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
@@ -30,7 +26,6 @@ class CoverLoader(private val directory: File) {
 
     fun cached(track: Track, sizePx: Int): Bitmap? = memory.get(memoryKey(track, sizePx))
 
-    /** Blocking; call from a background thread. Returns null when the track has no art. */
     fun load(root: File, track: Track, sizePx: Int): Bitmap? {
         val memoryKey = memoryKey(track, sizePx)
         memory.get(memoryKey)?.let {
@@ -42,7 +37,6 @@ class CoverLoader(private val directory: File) {
         return bitmap
     }
 
-    /** Cached JPEG for [track], extracting it on first use; null when the track has no art. Blocking. */
     fun diskFile(root: File, track: Track): File? {
         val key = diskKey(track)
         if (key in missing) return null
@@ -71,10 +65,6 @@ class CoverLoader(private val directory: File) {
         }
     }
 
-    /**
-     * The embedded picture, else the first folder cover. A picture over [Limits.MAX_COVER_BYTES] counts as none. MediaMetadataRetriever
-     * hands over the whole embedded picture, so a huge one is loaded once to see its size; a folder cover is checked before it is read.
-     */
     private fun extract(audio: File): ByteArray? {
         val embedded =
             MediaMetadataRetriever().use { retriever ->
@@ -85,7 +75,6 @@ class CoverLoader(private val directory: File) {
                     null
                 }
             }
-        // An embedded picture over the limit is not shown; the folder cover does not stand in for it.
         if (embedded != null) return embedded.takeIf { it.size <= Limits.MAX_COVER_BYTES }
         val folder = audio.parentFile ?: return null
         for (name in LibraryFormat.COVER_FILE_NAMES) {
@@ -103,7 +92,6 @@ class CoverLoader(private val directory: File) {
     private fun scaleToJpeg(bytes: ByteArray): ByteArray? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        // A size that cannot be read from the header, or a side over the limit, is not shown.
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         if (bounds.outWidth > Limits.MAX_COVER_SIDE || bounds.outHeight > Limits.MAX_COVER_SIDE) return null
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, DISK_SIZE) }

@@ -1,5 +1,3 @@
-//! Track context menus and the small dialogs they open.
-
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -10,13 +8,9 @@ use crate::app::{App, Route};
 use crate::store::EntryRef;
 use crate::ui::widgets::plural;
 
-/// What a context menu acts on.
 pub struct MenuCtx {
-    /// Library paths of the tracks (available ones only).
     pub paths: Vec<String>,
-    /// Playlist name and the entries as shown, when opened inside a playlist.
     pub playlist: Option<(String, Vec<EntryRef>)>,
-    /// Queue index when opened from the queue panel.
     pub queue_index: Option<usize>,
 }
 
@@ -26,7 +20,6 @@ fn action(group: &gio::SimpleActionGroup, name: &str, f: impl Fn() + 'static) {
     group.add_action(&a);
 }
 
-/// Shows a context menu for tracks at (`x`, `y`) in `parent`.
 pub fn popup(app: &Rc<App>, parent: &gtk::Widget, x: f64, y: f64, ctx: MenuCtx) {
     let paths = Rc::new(ctx.paths);
     let menu = gio::Menu::new();
@@ -70,9 +63,8 @@ pub fn popup(app: &Rc<App>, parent: &gtk::Widget, x: f64, y: f64, ctx: MenuCtx) 
         let lists = gio::Menu::new();
         for (i, name) in app.store.playlist_names().into_iter().enumerate() {
             let action_name = format!("add-pl-{i}");
-            // Menu labels treat `_` as a mnemonic marker; double it so a
-            // name like "lo_fi" shows as written.
             lists.append(
+                // Double '_' because GTK menu labels treat it as a mnemonic marker.
                 Some(&tunemesh_core::limits::clip_line(&name).replace('_', "__")),
                 Some(&format!("tm.{action_name}")),
             );
@@ -160,7 +152,6 @@ pub fn popup(app: &Rc<App>, parent: &gtk::Widget, x: f64, y: f64, ctx: MenuCtx) 
         let (a, p) = (app.clone(), paths.clone());
         action(&group, "delete", move || confirm_delete(&a, (*p).clone()));
     } else if let Some((name, positions)) = &ctx.playlist {
-        // Unavailable entries can only be removed.
         let section = gio::Menu::new();
         section.append(Some("Remove from this playlist"), Some("tm.remove-pl"));
         menu.append_section(None, &section);
@@ -187,7 +178,6 @@ pub fn popup(app: &Rc<App>, parent: &gtk::Widget, x: f64, y: f64, ctx: MenuCtx) 
     popover.popup();
 }
 
-/// "Delete from library" with a warning that it deletes everywhere.
 pub fn confirm_delete(app: &Rc<App>, paths: Vec<String>) {
     let lib = app.store.library();
     let heading = match paths.as_slice() {
@@ -213,7 +203,6 @@ pub fn confirm_delete(app: &Rc<App>, paths: Vec<String>) {
     );
 }
 
-/// A destructive confirmation dialog.
 pub fn confirm(
     app: &App,
     heading: &str,
@@ -235,7 +224,6 @@ pub fn confirm(
     dialog.present(Some(&app.window));
 }
 
-/// Asks for a line of text (playlist names).
 pub fn ask_text(
     app: &App,
     heading: &str,

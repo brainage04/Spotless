@@ -264,7 +264,7 @@ fun QueueScreen() {
             val upcoming = ui.queue.withIndex().drop(current + 1)
             if (upcoming.isNotEmpty()) {
                 item { QueueHeader("Next up") }
-                // Keyed by position too: Compose crashes on a repeated key, and IDs come from other apps' controllers.
+                // Key by position as well as id because Compose crashes on duplicate keys from external controllers.
                 itemsIndexed(upcoming, key = { _, entry -> "${entry.index}|${entry.value.mediaId}" }) { _, entry ->
                     QueueRow(
                         entry.value,

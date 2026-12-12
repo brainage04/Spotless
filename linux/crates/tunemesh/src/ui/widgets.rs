@@ -1,5 +1,3 @@
-//! Small shared widgets: covers, tiles, buttons, formatting.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -36,8 +34,6 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// A one-line label. Text from the synced folder is cut to the display
-/// limit (`limits::clip_line`) before GTK lays it out.
 pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
     let l = gtk::Label::builder()
         .label(limits::clip_line(text))
@@ -74,7 +70,6 @@ pub fn play_button(big: bool) -> gtk::Button {
         .build()
 }
 
-/// An empty fixed-size cover image (`size` logical pixels square).
 pub fn cover_image(size: i32) -> gtk::Image {
     gtk::Image::builder()
         .pixel_size(size)
@@ -85,7 +80,6 @@ pub fn cover_image(size: i32) -> gtk::Image {
         .build()
 }
 
-/// A square cover image of `size` logical pixels showing `source`.
 pub fn cover(app: &App, source: Source, size: i32, round: bool) -> gtk::Image {
     let p = cover_image(size);
     p.set_valign(gtk::Align::Start);
@@ -96,7 +90,6 @@ pub fn cover(app: &App, source: Source, size: i32, round: bool) -> gtk::Image {
     p
 }
 
-/// The Liked Songs artwork: a purple gradient with a heart.
 pub fn liked_cover(size: i32) -> gtk::Widget {
     let b = gtk::Box::builder()
         .width_request(size)
@@ -133,16 +126,12 @@ pub fn tile_flow() -> gtk::FlowBox {
 
 type Callback = Rc<dyn Fn()>;
 
-/// A recyclable cover tile (album, artist, playlist).
 #[derive(Clone)]
 pub struct Tile {
     pub widget: gtk::Box,
     parts: Rc<TileParts>,
 }
 
-/// The parts of a tile a binding changes. They are kept on the tile's
-/// widget, which owns them; they never hold the widget itself, or the tile
-/// would keep itself alive after its page is gone.
 struct TileParts {
     picture: gtk::Image,
     liked: gtk::Widget,
@@ -231,7 +220,6 @@ impl Tile {
         Self { widget, parts }
     }
 
-    /// The tile whose widget is `widget` (made by `Tile::new`).
     pub fn of(widget: &gtk::Widget) -> Self {
         let widget = widget.clone().downcast::<gtk::Box>().expect("tile box");
         // SAFETY: set in `Tile::new` with this type.
@@ -278,7 +266,6 @@ impl Tile {
     }
 }
 
-/// An empty-state message.
 pub fn empty(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(limits::clip_text(text))

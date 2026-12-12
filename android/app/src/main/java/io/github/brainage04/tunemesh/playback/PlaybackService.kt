@@ -19,10 +19,6 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.brainage04.tunemesh.MainActivity
 import io.github.brainage04.tunemesh.TuneMeshApp
 
-/**
- * Owns the ExoPlayer and its media session: background playback, the media notification, lock screen and headset/Bluetooth buttons. Audio
- * focus and becoming-noisy are handled by ExoPlayer. The queue is saved to app storage and restored (paused) when the service starts again.
- */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -68,8 +64,6 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    // While playing, a file that vanished (deleted on another device) should not stop the whole
-                    // queue. A paused player (for example a restored queue without storage access) stays put.
                     if (player.playWhenReady && player.hasNextMediaItem()) {
                         player.seekToNextMediaItem()
                         player.prepare()

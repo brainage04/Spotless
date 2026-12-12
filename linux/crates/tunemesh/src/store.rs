@@ -1,6 +1,3 @@
-//! The in-memory library and playlists, kept in sync with the folder:
-//! cached scan on startup, background rescans, debounced file watching.
-
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -20,17 +17,13 @@ use tunemesh_core::{Library, PLAYLISTS_DIR, Playlist, TUNEMESH_DIR, Track, libra
 
 use crate::config;
 
-/// How long after the first file change a burst of changes is handled.
 const DEBOUNCE: Duration = Duration::from_millis(700);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreChange {
-    /// Tracks, albums or artists changed.
     Library,
-    /// A playlist (not Liked Songs) changed, was created, renamed or deleted.
     Playlists,
     Liked,
-    /// Something below `.tunemesh/` changed.
     Downloads,
     Scanning,
 }
@@ -47,11 +40,8 @@ struct CacheRef<'a> {
     tracks: &'a [Track],
 }
 
-/// What a library thread sends to the main loop.
 enum Built {
-    /// A new library to show (from the cache or a scan).
     Library(Arc<Library>),
-    /// The scan is finished.
     Done,
 }
 
@@ -61,14 +51,10 @@ fn cache_file() -> PathBuf {
 
 type Listener = Rc<dyn Fn(StoreChange)>;
 
-/// A playlist edit for the writer thread.
 type WriteJob = Box<dyn FnOnce() + Send>;
 
-/// What a merge of conflict copies reports: each playlist merged into with
-/// its result, and whether copies are left (not due yet, or failed).
 type Merged = (Vec<(String, io::Result<()>)>, bool);
 
-/// The thread that reads, edits and writes playlist files, one job at a time.
 fn writer_thread() -> std::sync::mpsc::Sender<WriteJob> {
     let (tx, rx) = std::sync::mpsc::channel::<WriteJob>();
     std::thread::Builder::new()
@@ -82,37 +68,21 @@ fn writer_thread() -> std::sync::mpsc::Sender<WriteJob> {
     tx
 }
 
-/// How long quitting waits for queued playlist edits to reach the disk.
 pub const FLUSH_WAIT: Duration = Duration::from_secs(5);
 
 pub struct Store {
     me: Weak<Store>,
     root: RefCell<PathBuf>,
-    /// Built and compared on library threads: the main loop only swaps it.
     lib: RefCell<Arc<Library>>,
-    /// Playlists other than Liked Songs, as summaries: a long playlist is
-    /// only held entry by entry while its page is open.
     playlists: RefCell<Vec<Summary>>,
     liked: RefCell<Playlist>,
     liked_set: RefCell<HashSet<String>>,
-    /// Likes and unlikes queued on the writer thread and not applied yet:
-    /// path → (the state asked for last, how many are queued). `is_liked`
-    /// answers from here first, so a second click on a heart before the
-    /// first write lands undoes it instead of repeating it.
     pending_likes: RefCell<HashMap<String, (bool, usize)>>,
-    /// Playlists over the contract's size limits (Liked Songs included):
-    /// listed, never opened or rewritten.
     too_large: RefCell<HashSet<String>>,
-    /// Size and modification time of each playlist file as last read.
     playlist_stamps: RefCell<HashMap<String, Stamp>>,
     playlists_loading: Cell<bool>,
     playlists_again: Cell<bool>,
-    /// Counts playlist writes whose result was applied here: a reload that
-    /// started before the latest one may hold older files, so it is
-    /// dropped and done again.
     writes: Cell<u64>,
-    /// Tests: makes the next reload's thread report that it has read the
-    /// files, then wait to be released before it hands them over.
     #[cfg(test)]
     reload_pause: RefCell<Option<ReloadPause>>,
     listeners: RefCell<Vec<Listener>>,
@@ -121,13 +91,8 @@ pub struct Store {
     rescan_again: Cell<bool>,
     generation: Cell<u64>,
     writer: std::sync::mpsc::Sender<WriteJob>,
-    /// This device's copies of the playlists as last seen, for merging
-    /// Syncthing's conflict copies (outside the library, never synced).
     bases: RefCell<Bases>,
-    /// This device's Syncthing device ID, once Syncthing told it: the
-    /// conflict copies that name it are this device's to merge at once.
     device_id: Arc<Mutex<Option<String>>>,
-    /// The next try at conflict copies that were not due yet.
     merge_retry: RefCell<Option<glib::SourceId>>,
 }
 
@@ -163,9 +128,6 @@ impl Store {
         store
     }
 
-    /// Asks Syncthing for this device's ID on a thread, then merges the
-    /// conflict copies that name it. Tests never ask the developer's own
-    /// Syncthing (`set_device_id`).
     fn find_device_id(&self) {
         #[cfg(not(test))]
         {
@@ -187,25 +149,18 @@ impl Store {
         }
     }
 
-    /// Records this device's Syncthing ID and merges what it names.
     pub fn set_device_id(&self, id: String) {
         *self.device_id.lock().expect("device id") = Some(id);
         self.merge_conflicts();
     }
 
-    /// Loads the cache and playlists for the current root, then watches and rescans.
     fn open(&self) {
         let root = self.root();
-        // Syncthing must never sync TuneMesh's temporary files; add the
-        // contract's rules to the library's .stignore (never through a
-        // symlink, keeping the user's own rules). A missing folder is left
-        // alone.
         if root.is_dir()
             && let Err(e) = tunemesh_core::stignore::ensure(&root)
         {
             eprintln!("tunemesh: cannot update {}/.stignore: {e}", root.display());
         }
-        // The scan thread shows the cached library first, then the scanned one.
         *self.lib.borrow_mut() = Arc::new(Library::default());
         self.load_playlists();
         self.merge_conflicts();
@@ -257,14 +212,11 @@ impl Store {
         self.scanning.get()
     }
 
-    /// Tests: runs the main loop until the library and playlist threads
-    /// have reported.
     #[cfg(test)]
     fn settle(&self) {
         self.settle_for(Duration::from_secs(10));
     }
 
-    /// Tests: `settle`, waiting up to `max`.
     #[cfg(test)]
     pub fn settle_for(&self, max: Duration) {
         let ctx = glib::MainContext::ref_thread_default();
@@ -274,9 +226,6 @@ impl Store {
         }
     }
 
-    /// Tests: starts a reload whose thread, once it has read the files,
-    /// waits to hand them over. Returns a receiver that gets a message
-    /// when the files are read and a sender that releases the reload.
     #[cfg(test)]
     pub fn start_paused_reload(
         &self,
@@ -288,7 +237,6 @@ impl Store {
         (read_rx, go_tx)
     }
 
-    /// Tests: stops watching the folder, so only the test starts reloads.
     #[cfg(test)]
     pub fn stop_watching(&self) {
         let ctx = glib::MainContext::ref_thread_default();
@@ -298,8 +246,6 @@ impl Store {
         }
         self.watcher.borrow_mut().take();
     }
-
-    // ---- scanning and watching ----------------------------------------
 
     pub fn rescan(&self) {
         if self.scanning.get() {
@@ -314,7 +260,6 @@ impl Store {
         std::thread::Builder::new()
             .name("library-scan".into())
             .spawn(move || {
-                // Everything O(library) happens here, never on the main loop.
                 let mut previous = previous;
                 if previous.tracks.is_empty() {
                     let cached = fs::read(cache_file())
@@ -380,8 +325,6 @@ impl Store {
         }
         let (tx, rx) = async_channel::unbounded::<Vec<PathBuf>>();
         let generation = self.generation.get();
-        // Watching adds an inotify watch per folder: a second or more for a
-        // library of thousands of albums, so it happens on a thread.
         let (wtx, wrx) = async_channel::bounded::<notify::Result<RecommendedWatcher>>(1);
         let watch_root = root.clone();
         std::thread::Builder::new()
@@ -397,7 +340,6 @@ impl Store {
         glib::spawn_future_local(async move {
             let Ok(res) = wrx.recv().await else { return };
             let Some(store) = weak.upgrade() else { return };
-            // A watcher for a folder no longer shown is dropped here.
             if store.generation.get() != generation {
                 return;
             }
@@ -408,8 +350,6 @@ impl Store {
         });
         let weak = self.me.clone();
         glib::spawn_future_local(async move {
-            // Changes arrive in bursts (a sync, a download): handle each burst
-            // once, DEBOUNCE after its first event.
             while let Ok(first) = rx.recv().await {
                 glib::timeout_future(DEBOUNCE).await;
                 let mut paths: HashSet<PathBuf> = first.into_iter().collect();
@@ -457,8 +397,6 @@ impl Store {
         }
     }
 
-    // ---- playlists ---------------------------------------------------
-
     fn load_playlists(&self) {
         self.reload_playlists();
     }
@@ -468,9 +406,6 @@ impl Store {
         *self.liked.borrow_mut() = liked;
     }
 
-    /// Re-reads the playlists on a thread: only files whose size or
-    /// modification time changed are read again, and nothing proportional to
-    /// a playlist's length runs on the main loop.
     fn reload_playlists(&self) {
         if self.playlists_loading.replace(true) {
             self.playlists_again.set(true);
@@ -505,14 +440,10 @@ impl Store {
             let Some(store) = weak.upgrade() else { return };
             store.playlists_loading.set(false);
             if store.generation.get() != generation || store.writes.get() != writes {
-                // The library folder changed, or an edit was applied
-                // meanwhile: what was read may be older than what is shown.
                 store.reload_playlists();
                 return;
             }
             if let Ok(read) = read {
-                // A summary does not show every change (a reorder further
-                // down), so any change refreshes what shows playlists.
                 *store.playlists.borrow_mut() = read.lists;
                 *store.too_large.borrow_mut() = read.too_large;
                 *store.playlist_stamps.borrow_mut() = read.stamps;
@@ -529,10 +460,6 @@ impl Store {
         });
     }
 
-    /// Records that a write to these playlist files was applied: running
-    /// reloads are redone, and the files' stamps are forgotten so the next
-    /// reload reads them again rather than trust a summary of an older
-    /// version.
     fn wrote(&self, names: &[&str]) {
         self.writes.set(self.writes.get() + 1);
         let mut stamps = self.playlist_stamps.borrow_mut();
@@ -541,10 +468,6 @@ impl Store {
         }
     }
 
-    /// Merges Syncthing's conflict copies of playlists into the playlists
-    /// (contract: "Playlist conflict copies") on the writer thread, then
-    /// shows the result. While copies are left that were not due yet, it
-    /// tries again a minute later.
     fn merge_conflicts(&self) {
         let (root, bases) = (self.root(), self.bases.borrow().clone());
         let device_id = self.device_id.clone();
@@ -592,9 +515,6 @@ impl Store {
         );
     }
 
-    /// Waits up to `max` until every playlist edit queued so far is on
-    /// disk; false when that took longer. Called before quitting: the
-    /// writer thread does not outlive the process.
     pub fn flush(&self, max: Duration) -> bool {
         let (tx, rx) = std::sync::mpsc::channel();
         let job: WriteJob = Box::new(move || {
@@ -610,12 +530,10 @@ impl Store {
         flushed
     }
 
-    /// All playlists except Liked Songs, sorted by name.
     pub fn playlists(&self) -> Vec<Summary> {
         self.playlists.borrow().clone()
     }
 
-    /// Playlists songs can be added to: too large ones are left out.
     pub fn playlist_names(&self) -> Vec<String> {
         let too_large = self.too_large.borrow();
         self.playlists
@@ -626,13 +544,10 @@ impl Store {
             .collect()
     }
 
-    /// Whether a playlist (other than Liked Songs) of this name is listed.
     pub fn has_playlist(&self, name: &str) -> bool {
         self.playlists.borrow().iter().any(|p| p.name == name)
     }
 
-    /// Whether the playlist is over the size limits: it is listed as "Too
-    /// large to open", and nothing opens, plays or rewrites it.
     pub fn is_too_large(&self, name: &str) -> bool {
         self.too_large.borrow().contains(name)
     }
@@ -649,7 +564,6 @@ impl Store {
         self.liked.borrow().entries.len()
     }
 
-    /// A playlist with all its entries, read from its file now.
     pub fn playlist(&self, name: &str) -> Option<Playlist> {
         if self.is_too_large(name) {
             return None;
@@ -682,9 +596,6 @@ impl Store {
         }
     }
 
-    /// Runs `work` on the playlist writer thread, then `then` with its
-    /// result on the main loop. Jobs run one at a time, in order, so two
-    /// edits of one playlist never read the same old file.
     fn write_job<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> io::Result<T> + Send + 'static,
@@ -705,8 +616,6 @@ impl Store {
         });
     }
 
-    /// Likes or unlikes `paths`; `done` runs once Liked Songs is written.
-    /// Until then `is_liked` reports the state asked for.
     pub fn set_liked_paths(
         &self,
         paths: &[String],
@@ -732,7 +641,6 @@ impl Store {
                 Ok(())
             },
             move |result| {
-                // Applied (or failed): Liked Songs as read says the rest.
                 if let Some(store) = weak.upgrade() {
                     let mut pending = store.pending_likes.borrow_mut();
                     for p in queued.iter() {
@@ -754,9 +662,6 @@ impl Store {
         self.set_liked_paths(&[path.to_owned()], like, done);
     }
 
-    /// Applies `f` to a freshly read playlist and writes it back, off the
-    /// main loop: a playlist may hold 250,000 entries, and every write
-    /// waits for the disk. `done` gets the result on the main loop.
     fn modify_playlist(
         &self,
         name: &str,
@@ -767,11 +672,7 @@ impl Store {
         let bases = self.bases.borrow().clone();
         let (weak, generation, name) = (self.me.clone(), self.generation.get(), name.to_owned());
         self.write_job(
-            move || {
-                // Re-read under the `Playlists/` lock so changes made on
-                // other devices, and by a worker on this machine, are kept.
-                Playlist::edit(&root, &bases, &n, &info, f)
-            },
+            move || Playlist::edit(&root, &bases, &n, &info, f),
             move |result| {
                 let p = match result {
                     Ok(p) => p,
@@ -799,8 +700,6 @@ impl Store {
         );
     }
 
-    /// Creates a playlist on the writer thread (the file is synced to disk);
-    /// `done` gets the sanitised name.
     pub fn create_playlist(&self, name: &str, done: impl FnOnce(io::Result<String>) + 'static) {
         let (root, n) = (self.root(), name.to_owned());
         let (weak, generation) = (self.me.clone(), self.generation.get());
@@ -826,7 +725,6 @@ impl Store {
         );
     }
 
-    /// Renames a playlist on the writer thread; `done` gets the new name.
     pub fn rename_playlist(
         &self,
         old: &str,
@@ -865,7 +763,6 @@ impl Store {
         );
     }
 
-    /// Deletes a playlist file on the writer thread.
     pub fn delete_playlist(&self, name: &str, done: impl FnOnce(io::Result<()>) + 'static) {
         let (root, n) = (self.root(), name.to_owned());
         let bases = self.bases.borrow().clone();
@@ -906,8 +803,6 @@ impl Store {
         );
     }
 
-    /// Removes the entries the user saw at these positions. The file is read
-    /// again first, so entries another device moved are found by their path.
     pub fn remove_from_playlist(
         &self,
         name: &str,
@@ -926,7 +821,6 @@ impl Store {
         );
     }
 
-    /// Moves the entry the user dragged to where the drop target is now.
     pub fn move_in_playlist(
         &self,
         name: &str,
@@ -946,18 +840,11 @@ impl Store {
         );
     }
 
-    // ---- tracks ------------------------------------------------------
-
-    /// Deletes track files (this syncs to every device) and empty parent
-    /// directories, then drops them from the in-memory library.
     pub fn delete_tracks(&self, paths: &[String]) -> io::Result<()> {
         let (gone, result) = delete_files(&self.root(), paths);
         if gone.is_empty() {
             return result;
         }
-        // Only tracks whose file is really gone leave the library; one that
-        // could not be deleted stays listed. The new library is built off
-        // the main loop.
         let previous = self.library();
         let (tx, rx) = async_channel::bounded::<Arc<Library>>(1);
         std::thread::Builder::new()
@@ -987,8 +874,6 @@ impl Store {
     }
 }
 
-/// Whether `Playlists/` holds a Syncthing conflict copy of a playlist.
-/// Reads names only, never through a symlinked folder.
 fn has_conflict_copies(root: &Path) -> bool {
     Dir::open(root)
         .and_then(|d| d.sub(PLAYLISTS_DIR, false))
@@ -996,9 +881,6 @@ fn has_conflict_copies(root: &Path) -> bool {
         .is_ok_and(|names| names.iter().any(|(n, _)| merge::conflict_copy(n).is_some()))
 }
 
-/// Deletes library files and their emptied parent directories. Paths are
-/// opened below `root` without following symlinks, so a synced symlinked
-/// folder cannot redirect a delete outside the library.
 fn delete_files(root: &Path, paths: &[String]) -> (Vec<String>, io::Result<()>) {
     let top = match Dir::open(root) {
         Ok(d) => d,
@@ -1021,7 +903,6 @@ fn delete_files(root: &Path, paths: &[String]) -> (Vec<String>, io::Result<()>) 
             continue;
         }
         gone.push(rel.clone());
-        // Emptied parent folders go too (never through a symlink).
         let mut dir = parent;
         while !dir.is_empty() {
             let (up, name) = dir.rsplit_once('/').unwrap_or(("", dir));
@@ -1040,11 +921,8 @@ fn delete_files(root: &Path, paths: &[String]) -> (Vec<String>, io::Result<()>) 
     (gone, result)
 }
 
-/// What identifies a version of a playlist file without reading it.
 type Stamp = (u64, std::time::SystemTime);
 
-/// Tests: the reload thread sends on the first when it has read the files
-/// and waits on the second before it hands them over.
 #[cfg(test)]
 type ReloadPause = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
@@ -1062,17 +940,13 @@ fn liked_paths(liked: &Playlist) -> HashSet<String> {
         .collect()
 }
 
-/// The playlists as read by `read_playlists`.
 struct PlaylistsRead {
     lists: Vec<Summary>,
-    /// Liked Songs and its track set, when it changed.
     liked: Option<(Playlist, HashSet<String>)>,
     too_large: HashSet<String>,
     stamps: HashMap<String, Stamp>,
 }
 
-/// Reads the playlist summaries and Liked Songs below `root`, reusing what
-/// `known` holds for files that did not change. Runs off the main loop.
 fn read_playlists(root: &Path, known: PlaylistsRead) -> PlaylistsRead {
     let mut out = PlaylistsRead {
         lists: Vec::new(),
@@ -1141,7 +1015,6 @@ fn read_playlists(root: &Path, known: PlaylistsRead) -> PlaylistsRead {
     out
 }
 
-/// Tracks a playlist summary keeps for its cover.
 const SUMMARY_TRACKS: usize = 8;
 
 fn summarize(p: &Playlist) -> Summary {
@@ -1157,24 +1030,18 @@ fn summarize(p: &Playlist) -> Summary {
     }
 }
 
-/// A playlist entry as shown: its position and its identity (the track path,
-/// or the line as written when it points outside the library).
 pub type EntryRef = (usize, String);
 
 pub fn entry_key<'a>(e: tunemesh_core::playlist::PlaylistEntry<'a>) -> &'a str {
     e.key()
 }
 
-/// Finds the shown entries in a freshly read playlist: at their position if
-/// it still holds the same entry, else the first unclaimed entry with that
-/// identity. Fails when one is gone, so nothing wrong is changed.
 fn locate(p: &Playlist, refs: &[EntryRef]) -> io::Result<Vec<usize>> {
     let changed = || {
         io::Error::other("The playlist changed on another device. Nothing was changed; try again.")
     };
     let mut found: Vec<usize> = Vec::with_capacity(refs.len());
     let mut taken: HashSet<usize> = HashSet::with_capacity(refs.len());
-    // Positions of each identity, built once, only when an entry moved.
     let mut by_key: Option<HashMap<&str, std::collections::VecDeque<usize>>> = None;
     for (pos, key) in refs {
         let in_place = p.entries.get(*pos).is_some_and(|e| entry_key(e) == key);
@@ -1206,19 +1073,13 @@ fn locate(p: &Playlist, refs: &[EntryRef]) -> io::Result<Vec<usize>> {
     Ok(found)
 }
 
-/// Watches `root` recursively and passes the paths of every change that is
-/// not a read to `on_change`. Symlinks are never followed: a synced link
-/// must not make the app watch (and walk, on the main thread) folders
-/// outside the library, or loop through a "symlink bomb".
 fn watch_library(
     root: &Path,
     on_change: impl Fn(Vec<PathBuf>) + Send + 'static,
 ) -> notify::Result<RecommendedWatcher> {
     let mut watcher = RecommendedWatcher::new(
         move |res: notify::Result<notify::Event>| {
-            // Reads (open/close-nowrite) are ignored: the app's own rescans
-            // and playlist reads would otherwise trigger the next rescan,
-            // forever.
+            // Ignore read-only inotify events so our own rescans do not trigger infinite rescan loops.
             if let Ok(ev) = res
                 && !matches!(ev.kind, EventKind::Access(_))
             {
@@ -1231,8 +1092,6 @@ fn watch_library(
     Ok(watcher)
 }
 
-/// Tests: starts a background playlist edit with its `done` callback and
-/// runs the main loop until it reports.
 #[cfg(test)]
 pub fn wait_for<T: 'static>(start: impl FnOnce(Box<dyn FnOnce(io::Result<T>)>)) -> io::Result<T> {
     let out: Rc<RefCell<Option<io::Result<T>>>> = Rc::default();

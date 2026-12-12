@@ -1,6 +1,3 @@
-//! TuneMesh desktop app: a GTK 4 + libadwaita player for a Syncthing music
-//! library, playing through libmpv.
-
 mod app;
 mod config;
 mod covers;

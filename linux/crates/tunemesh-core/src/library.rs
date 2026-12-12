@@ -1,6 +1,3 @@
-//! Library scanning, track metadata with the contract's fallbacks, and the
-//! album/artist index built from it.
-
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -27,29 +24,23 @@ const COVER_FILES: [&str; 4] = ["cover.jpg", "cover.png", "folder.jpg", "folder.
 pub const UNKNOWN_ALBUM: &str = "Unknown Album";
 pub const UNKNOWN_ARTIST: &str = "Unknown Artist";
 
-/// Whether a file name has an audio extension (case-insensitive).
 pub fn has_audio_extension(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| AUDIO_EXTENSIONS.iter().any(|a| a.eq_ignore_ascii_case(ext)))
 }
 
-/// Whether a file name is a Syncthing conflict copy.
 pub fn is_conflict_copy(name: &str) -> bool {
     name.contains(".sync-conflict-")
 }
 
-/// Whether a name contains a line break, which no playlist line can hold.
 pub fn has_line_break(name: &str) -> bool {
     name.contains(['\n', '\r'])
 }
 
-/// Whether a directory entry name is skipped while scanning (hidden files,
-/// conflict copies, names with line breaks).
 fn is_ignored_name(name: &str) -> bool {
     name.starts_with('.') || is_conflict_copy(name) || has_line_break(name)
 }
 
-/// Whether the root-relative path (with `/` separators) names a library track.
 pub fn is_track_path(rel: &str) -> bool {
     let mut parts = rel.split('/').peekable();
     let Some(first) = parts.peek() else {
@@ -70,22 +61,16 @@ pub fn is_track_path(rel: &str) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CoverSource {
-    /// A picture embedded in the audio file.
     Embedded,
-    /// A root-relative image file next to the track.
     File(String),
-    /// Nothing: the client draws a placeholder.
     None,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
-    /// Identity: path relative to the root with `/` separators.
     pub path: String,
     pub title: String,
-    /// Artist as tagged (all artists joined), or the directory fallback.
     pub artist: String,
-    /// First tagged artist.
     pub first_artist: String,
     pub album: String,
     pub album_artist: Option<String>,
@@ -94,18 +79,12 @@ pub struct Track {
     pub year: Option<u32>,
     pub duration_ms: u64,
     pub cover: CoverSource,
-    /// Modification time in seconds since the epoch.
     pub mtime: i64,
-    /// Nanoseconds within `mtime`'s second: a file retagged within the same
-    /// second (same size) must still count as changed. Caches written
-    /// before this field existed do not parse, so they are rebuilt.
     pub mtime_nsec: u32,
     pub size: u64,
 }
 
 impl Track {
-    /// The artist the track is listed and its album grouped under: album
-    /// artist, falling back to the first artist.
     pub fn listed_artist(&self) -> &str {
         self.album_artist.as_deref().unwrap_or(&self.first_artist)
     }
@@ -115,7 +94,6 @@ impl Track {
     }
 }
 
-/// Title fallback slice: file name without extension and trailing ` [<id>]`.
 pub(crate) fn title_slice_from_file_name(name: &str) -> &str {
     let stem = match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
@@ -134,12 +112,10 @@ pub(crate) fn title_slice_from_file_name(name: &str) -> &str {
     stem
 }
 
-/// Title fallback: file name without extension and trailing ` [<id>]`.
 pub fn title_from_file_name(name: &str) -> String {
     title_slice_from_file_name(name).to_owned()
 }
 
-/// Extracts the source id from a file name ending in ` [<id>].<ext>`.
 pub fn source_id_from_file_name(name: &str) -> Option<&str> {
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     let inner = stem.strip_suffix(']')?;
@@ -156,13 +132,11 @@ fn dir_fallback_slices(rel: &str) -> (&str, &str) {
     (album, artist)
 }
 
-/// Directory fallbacks for (album, artist) from the root-relative path.
 pub fn dir_fallbacks(rel: &str) -> (String, String) {
     let (album, artist) = dir_fallback_slices(rel);
     (album.to_owned(), artist.to_owned())
 }
 
-/// Tag values read from a file; `None`/empty fields fall back.
 #[derive(Debug, Default, Clone)]
 pub struct TagInfo {
     pub title: Option<String>,
@@ -176,7 +150,6 @@ pub struct TagInfo {
     pub has_picture: bool,
 }
 
-/// A trimmed, non-empty tag text cut to `MAX_TAG_TEXT_BYTES`.
 fn non_empty(s: Option<&str>) -> Option<String> {
     s.map(|s| limits::cut(s.trim(), MAX_TAG_TEXT_BYTES).trim_end())
         .filter(|s| !s.is_empty())
@@ -219,17 +192,11 @@ fn tag_info(tag: &Tag) -> TagInfo {
     }
 }
 
-/// Runs a lofty call, treating a panic as an unreadable file. lofty 0.25.4
-/// panics on some malformed files (an Opus header with 0 channels), and a
-/// file any synced device can write must not take down a scan, the app or
-/// the worker. The release profile therefore unwinds (`linux/Cargo.toml`).
-/// The first such file is logged with a note; the panic message itself is
-/// printed by the panic hook each time.
+// lofty 0.25.4 panics on malformed files (e.g. 0-channel Opus), so catch_unwind guards calls (panic = "unwind" in linux/Cargo.toml).
 pub fn guarded<T>(what: &str, read: impl FnOnce() -> T) -> Option<T> {
     use std::sync::atomic::{AtomicBool, Ordering};
     static LOGGED: AtomicBool = AtomicBool::new(false);
     static OPTIONS: std::sync::Once = std::sync::Once::new();
-    // lofty refuses any single item (a picture, a frame) above this.
     OPTIONS.call_once(|| {
         lofty::config::apply_global_options(
             lofty::config::GlobalOptions::new().allocation_limit(MAX_TAG_ITEM_BYTES),
@@ -242,11 +209,6 @@ pub fn guarded<T>(what: &str, read: impl FnOnce() -> T) -> Option<T> {
     result.ok()
 }
 
-/// Reads tags and duration; unreadable files yield an empty `TagInfo` so the
-/// track still appears with its fallbacks.
-///
-/// Follows symlinks: for files below the library root use
-/// [`read_tags_from`] with a file from `fsx::Dir::open_file`.
 pub fn read_tags(path: &Path) -> TagInfo {
     guarded(&path.display().to_string(), || {
         lofty::read_from_path(path).map_or_else(|_| TagInfo::default(), |f| tagged_info(&f))
@@ -260,13 +222,6 @@ const SCAN_CHUNK: usize = 256;
 const SCAN_CHANNEL_CAPACITY: usize = 2;
 const MAX_SCAN_WORKERS: usize = 6;
 
-/// Reusable head/tail buffers for tag reading during a scan so `lofty`'s seeks
-/// across headers, frames and footers stay in memory instead of calling `lseek`
-/// and invalidating `BufReader` on every jump.
-///
-/// Private to `scan`: each instance snapshots a newly opened regular file at
-/// the length just reported by `fstat`, matching the size and mtime recorded
-/// for that track. Public `read_tags_from` keeps live `lofty::read_from`.
 #[derive(Default)]
 struct FileScratch {
     head: Vec<u8>,
@@ -406,7 +361,6 @@ fn read_tags_with_scratch(file: &fs::File, file_len: u64, scratch: &mut FileScra
     .unwrap_or_default()
 }
 
-/// [`read_tags`] for an already open file (see `fsx::Dir::open_file`).
 pub fn read_tags_from(file: &mut fs::File) -> TagInfo {
     guarded("a library file", || {
         lofty::read_from(file).map_or_else(|_| TagInfo::default(), |f| tagged_info(&f))
@@ -430,10 +384,6 @@ fn tagged_info(file: &lofty::file::TaggedFile) -> TagInfo {
     info
 }
 
-/// Reads the embedded front cover (or first picture) of an audio file.
-///
-/// Follows symlinks: for files below the library root use
-/// [`read_embedded_cover_from`] with a file from `fsx::Dir::open_file`.
 pub fn read_embedded_cover(path: &Path) -> Option<Vec<u8>> {
     guarded(&path.display().to_string(), || {
         cover_of(&lofty::read_from_path(path).ok()?)
@@ -441,15 +391,12 @@ pub fn read_embedded_cover(path: &Path) -> Option<Vec<u8>> {
     .flatten()
 }
 
-/// [`read_embedded_cover`] for an already open file (see
-/// `fsx::Dir::open_file`).
 pub fn read_embedded_cover_from(file: &mut fs::File) -> Option<Vec<u8>> {
     guarded("a library file", || cover_of(&lofty::read_from(file).ok()?)).flatten()
 }
 
 fn cover_of(file: &lofty::file::TaggedFile) -> Option<Vec<u8>> {
     use lofty::picture::PictureType;
-    // Only covers within the contract's limits are used.
     let pictures: Vec<_> = file
         .tags()
         .iter()
@@ -463,7 +410,6 @@ fn cover_of(file: &lofty::file::TaggedFile) -> Option<Vec<u8>> {
         .map(|p| p.data().to_vec())
 }
 
-/// Builds a track from its tags plus the contract's fallbacks.
 pub fn make_track(
     rel: &str,
     info: TagInfo,
@@ -510,23 +456,12 @@ pub fn make_track(
     }
 }
 
-/// Walks the library below `root` through directory handles: every
-/// subdirectory is opened with `O_NOFOLLOW` relative to its parent, so a
-/// directory swapped for a symlink while the walk runs is skipped, never
-/// followed. Hidden names, conflict copies, `Playlists/` and `.tunemesh/`
-/// are left out. `visit` gets each directory's handle, its root-relative
-/// path ("" for the root) and its regular files. Directories deeper than
-/// `MAX_DEPTH` are skipped with a log line, and so are the entries of a
-/// directory past `MAX_DIR_ENTRIES`. Each level keeps one directory handle
-/// open, so the walk never holds more than `MAX_DEPTH + 1` descriptors.
 fn walk(root: &Path, mut visit: impl FnMut(&Dir, &str, Vec<String>)) {
     struct Frame {
         dir: Dir,
         rel: String,
-        /// Subdirectory names not walked yet.
         pending: Vec<String>,
     }
-    // Reads `dir`, hands its files to `visit`, and returns its frame.
     let mut enter = |dir: Dir, rel: String| -> Frame {
         let mut files = Vec::new();
         let mut pending = Vec::new();
@@ -551,19 +486,17 @@ fn walk(root: &Path, mut visit: impl FnMut(&Dir, &str, Vec<String>)) {
                 {
                     pending.push(name)
                 }
-                // Symlinks are never followed (docs/library-format.md).
                 Kind::File => files.push(name),
                 _ => {}
             }
         }
         visit(&dir, &rel, files);
-        pending.reverse(); // popped in directory order
+        pending.reverse();
         Frame { dir, rel, pending }
     };
     let Ok(root_dir) = Dir::open(root) else {
         return;
     };
-    // Depth first, keeping open only the directories on the current path.
     let mut path = vec![enter(root_dir, String::new())];
     let mut too_deep = 0usize;
     loop {
@@ -691,10 +624,6 @@ impl Drop for BatchGuard<'_> {
     }
 }
 
-/// Scans `root`. Tracks in `previous` whose path, mtime and size are
-/// unchanged are reused without reading the file again. Returns tracks sorted
-/// by path. Files are read through `fsx` handles and never through a
-/// symlink, even one swapped in while the scan runs.
 pub fn scan(root: &Path, previous: &HashMap<String, Track>) -> Vec<Track> {
     scan_with_limit(root, previous, MAX_TRACKS)
 }
@@ -945,8 +874,6 @@ fn scan_with_limit(
     tracks
 }
 
-/// Maps source ids (`[<id>]` in file names) to the library path carrying
-/// them; when several files carry one id, the lexically first path wins.
 pub fn source_id_index(root: &Path) -> HashMap<String, String> {
     let mut index: HashMap<String, String> = HashMap::new();
     walk(root, |_, rel_dir, files| {
@@ -978,10 +905,8 @@ pub fn source_id_index(root: &Path) -> HashMap<String, String> {
 pub struct Album {
     pub name: String,
     pub artist: String,
-    /// Track indices in disc/track order.
     pub tracks: Vec<usize>,
     pub year: Option<u32>,
-    /// Newest track mtime ("recently added").
     pub added: i64,
     pub duration_ms: u64,
     name_folded: String,
@@ -991,7 +916,6 @@ pub struct Album {
 }
 
 impl Album {
-    /// Stable key used in navigation.
     pub fn key(&self) -> String {
         album_key(&self.artist, &self.name)
     }
@@ -1005,12 +929,10 @@ pub fn album_key(artist: &str, album: &str) -> String {
 pub struct Artist {
     pub name: String,
     pub tracks: Vec<usize>,
-    /// Album indices, newest first.
     pub albums: Vec<usize>,
     folded: String,
 }
 
-/// All tracks plus derived album and artist indices.
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     pub tracks: Vec<Track>,
@@ -1038,7 +960,6 @@ impl Library {
 
         let mut albums: Vec<Album> = Vec::new();
         let mut album_by_key: HashMap<String, usize> = HashMap::new();
-        // Album of each track, so later passes need no key lookups.
         let mut album_of: Vec<usize> = Vec::with_capacity(tracks.len());
         let mut key_buf = String::new();
         for (i, t) in tracks.iter().enumerate() {
@@ -1100,7 +1021,6 @@ impl Library {
             });
         }
 
-        // Position of each track within its album, for the artist order.
         let mut in_album = vec![0usize; tracks.len()];
         for a in &albums {
             for (p, &ti) in a.tracks.iter().enumerate() {
@@ -1133,10 +1053,7 @@ impl Library {
             };
             artists[idx].tracks.push(i);
         }
-        // The artist (by index) that last listed each album: dedups in O(1).
         let mut listed_by = vec![usize::MAX; albums.len()];
-        // Position of each album in its artist's sorted album list: avoids a
-        // per-artist HashMap when sorting the artist's tracks.
         let mut album_order = vec![0usize; albums.len()];
         for (k, artist) in artists.iter_mut().enumerate() {
             let mut seen = Vec::new();
@@ -1157,7 +1074,6 @@ impl Library {
                 album_order[a] = p;
             }
             artist.albums = seen;
-            // Artist track order: by album (as above), then album order.
             artist
                 .tracks
                 .sort_by_key(|&ti| (album_order[album_of[ti]], in_album[ti]));
@@ -1232,14 +1148,12 @@ impl Library {
         self.artist_by_name.get(name).copied()
     }
 
-    /// Albums ordered by newest track first.
     pub fn recently_added_albums(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.albums.len()).collect();
         v.sort_by(|&a, &b| self.albums[b].added.cmp(&self.albums[a].added));
         v
     }
 
-    /// Up to `limit` distinct listed artists ordered by `recent_albums`.
     pub fn recent_artists(&self, recent_albums: &[usize], limit: usize) -> Vec<usize> {
         if limit == 0 {
             return Vec::new();
@@ -1272,7 +1186,6 @@ impl Library {
         seen
     }
 
-    /// Albums sorted by name.
     pub fn albums_by_name(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.albums.len()).collect();
         v.sort_by(|&a, &b| {
@@ -1313,8 +1226,6 @@ impl Library {
     }
 }
 
-/// Stable O(n) partitioning of matching indices `0..len` by `rank` (0..=3),
-/// matching `filter` followed by `sort_by_key(rank)`.
 fn rank_bucketed(
     len: usize,
     mut matches: impl FnMut(usize) -> bool,

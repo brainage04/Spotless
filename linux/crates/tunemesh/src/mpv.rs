@@ -1,6 +1,3 @@
-//! A minimal binding to libmpv's client API (mpv/client.h, API 2.x), used
-//! for audio only.
-
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_void};
 use std::ptr;
 use std::sync::Arc;
@@ -39,7 +36,6 @@ struct RawEventEndFile {
     playlist_insert_num_entries: c_int,
 }
 
-/// `MPV_ERROR_OPTION_NOT_FOUND` from mpv/client.h.
 const MPV_ERROR_OPTION_NOT_FOUND: c_int = -5;
 
 const FORMAT_STRING: c_int = 1;
@@ -48,7 +44,6 @@ const FORMAT_INT64: c_int = 4;
 const FORMAT_DOUBLE: c_int = 5;
 const FORMAT_NODE_MAP: c_int = 8;
 
-/// `mpv_node` from mpv/client.h (only the string and map forms are built).
 #[repr(C)]
 struct Node {
     u: NodeValue,
@@ -139,11 +134,9 @@ pub enum Event {
     Shutdown,
 }
 
-/// Observed property ids.
 const PROP_PAUSE: u64 = 1;
 const PROP_DURATION: u64 = 2;
 
-/// Audio-only playback without user config, scripts or key bindings.
 const BASE_OPTIONS: &[(&str, &str)] = &[
     ("config", "no"),
     ("terminal", "no"),
@@ -152,8 +145,6 @@ const BASE_OPTIONS: &[(&str, &str)] = &[
     ("osc", "no"),
     ("ytdl", "no"),
     ("load-scripts", "no"),
-    // Built-in scripts each run their own Lua VM and thread; none
-    // matter for audio-only playback.
     ("load-stats-overlay", "no"),
     ("load-console", "no"),
     ("load-select", "no"),
@@ -172,19 +163,12 @@ const BASE_OPTIONS: &[(&str, &str)] = &[
     ("title", "TuneMesh"),
     ("demuxer-max-bytes", "8MiB"),
     ("demuxer-max-back-bytes", "1MiB"),
-    // Nothing next to a file is loaded automatically.
     ("autoload-files", "no"),
     ("cover-art-auto", "no"),
     ("audio-file-auto", "no"),
     ("sub-auto", "no"),
 ];
 
-/// Library files arrive from every synced device, so a "song" may really be
-/// a playlist or a reference file pointing at URLs. mpv only plays the local
-/// file itself: libavformat demuxes it (mpv's own playlist, EDL, CUE and
-/// archive demuxers are never tried), references inside files are not
-/// followed and nested opens are limited to local files. If mpv rejects any
-/// of these, playback stays unavailable.
 const LOCAL_ONLY: &[(&str, &str)] = &[
     ("demuxer", "lavf"),
     ("access-references", "no"),
@@ -201,22 +185,17 @@ unsafe impl Send for Mpv {}
 unsafe impl Sync for Mpv {}
 
 impl Mpv {
-    /// Creates an audio-only player instance that opens local files only.
     pub fn new() -> Result<Arc<Self>, String> {
-        // The GUI tests play the generated silent files; nothing reaches a
-        // sound device.
         #[cfg(test)]
         return Self::create(&[BASE_OPTIONS, &[("ao", "null")]].concat(), LOCAL_ONLY);
         #[cfg(not(test))]
         Self::create(BASE_OPTIONS, LOCAL_ONLY)
     }
 
-    /// `required` options must all be accepted, `base` ones are best effort.
     fn create(base: &[(&str, &str)], required: &[(&str, &str)]) -> Result<Arc<Self>, String> {
-        // libmpv refuses to start unless numbers are formatted the C way;
-        // GTK has set the user's locale by now.
         // SAFETY: called on the main thread before any other thread uses
         // locale-dependent functions.
+        // libmpv refuses to start unless LC_NUMERIC is C after GTK sets the user locale.
         unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
         // SAFETY: plain constructor; null on failure.
         let handle = unsafe { mpv_create() };
@@ -238,8 +217,7 @@ impl Mpv {
                     unsafe { mpv_terminate_destroy(handle) };
                     return Err(e);
                 }
-                // Older libmpv (0.37 on Ubuntu 24.04) lacks some built-in
-                // scripts; an unknown option there means nothing to turn off.
+                // Older libmpv (0.37 on Ubuntu 24.04) lacks some built-in scripts, so ignore OPTION_NOT_FOUND.
                 if rc != MPV_ERROR_OPTION_NOT_FOUND {
                     eprintln!("tunemesh: {e}");
                 }
@@ -277,10 +255,6 @@ impl Mpv {
         }
     }
 
-    /// Runs a command given by named arguments (`{"name": .., key: value}`).
-    /// Named arguments keep working when mpv inserts positional ones: mpv
-    /// 0.38 added `index` before `options` in `loadfile`, so the positional
-    /// form that works there fails on 0.37 (Ubuntu 24.04).
     pub fn command_named(&self, name: &str, args: &[(&str, &str)]) -> Result<(), String> {
         let owned: Vec<(CString, CString)> = std::iter::once(("name", name))
             .chain(args.iter().copied())
@@ -324,8 +298,7 @@ impl Mpv {
         }
     }
 
-    /// `loadfile` with `flags` (`replace`, `append`, ...) and optional
-    /// per-file options, compatible with libmpv 0.37 and newer.
+    // Named command args avoid positional breakage from mpv 0.38 inserting index before options in loadfile.
     pub fn loadfile(&self, url: &str, flags: &str, options: Option<&str>) -> Result<(), String> {
         match options {
             Some(o) => self.command_named(
@@ -408,7 +381,6 @@ impl Mpv {
         (rc >= 0).then_some(v)
     }
 
-    /// Blocks until the next event. Call from one thread only.
     pub fn wait_event(&self) -> Option<Event> {
         // SAFETY: the returned event is valid until the next wait_event call
         // on this handle, and only this thread calls it.
@@ -456,7 +428,6 @@ impl Mpv {
         }
     }
 
-    /// Asks the core to shut down; the event thread then sees `Shutdown`.
     pub fn quit(&self) {
         let _ = self.command(&["quit"]);
     }

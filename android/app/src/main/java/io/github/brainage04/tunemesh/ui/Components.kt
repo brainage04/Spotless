@@ -76,13 +76,11 @@ val LocalPlayerUi = compositionLocalOf { PlayerUiState() }
 
 private val coverDispatcher = Dispatchers.IO.limitedParallelism(3)
 
-/** Deterministic dark gradient used when a track, album or playlist has no art. */
 fun placeholderBrush(seed: String): Brush {
     val hue = ((seed.hashCode() and 0x7fffffff) % 360).toFloat()
     return Brush.linearGradient(listOf(Color.hsv(hue, 0.55f, 0.55f), Color.hsv((hue + 40f) % 360f, 0.65f, 0.25f)))
 }
 
-/** Album art with memory/disk caching and a gradient placeholder. */
 @Composable
 fun CoverArt(
     track: Track?,
@@ -106,7 +104,6 @@ fun CoverArt(
             track?.modifiedMs,
             sizePx,
         ) {
-            // Keys changed (or first run): never keep showing the previous track's art.
             value = track?.let { viewModel.covers.cached(it, sizePx)?.asImageBitmap() }
             if (value == null && track != null) {
                 value =
@@ -127,7 +124,6 @@ fun CoverArt(
     }
 }
 
-/** Liked Songs tile: purple-blue gradient with a heart, as on Spotify. */
 @Composable
 fun LikedSongsArt(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(4.dp)) {
     BoxWithConstraints(
@@ -190,7 +186,6 @@ fun LikeButton(liked: Boolean, onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** Where a track row is shown, so its menu can offer context-specific entries. */
 data class RowContext(
     val playlistName: String? = null,
     val index: Int = -1,
@@ -300,7 +295,6 @@ fun MenuItem(text: String, icon: ImageVector, color: Color = Color.White, onClic
     )
 }
 
-/** Playlist entry whose file is not (yet) in the library. */
 @Composable
 fun UnavailableRow(raw: String, onRemove: (() -> Unit)?) {
     Row(
@@ -324,7 +318,6 @@ fun UnavailableRow(raw: String, onRemove: (() -> Unit)?) {
     }
 }
 
-/** Big square tile for albums and playlists in horizontal rows and grids. */
 @Composable
 fun MediaTile(
     title: String,
@@ -358,7 +351,6 @@ fun MediaTile(
 
 fun Modifier.aspectSquare(): Modifier = this.aspectRatio(1f)
 
-/** Header of album, artist and playlist pages: art, title, stats, shuffle and play buttons. */
 @Composable
 fun DetailHeader(
     title: String,
@@ -446,11 +438,9 @@ fun totalLength(tracks: List<Track>): String {
 
 fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 
-/** "Playlist • 12 songs", or why it cannot be opened. */
 fun playlistSubtitle(playlist: Playlist) =
     if (playlist.problem != null) "Playlist • too large to open" else "Playlist • ${songCount(playlist.size)}"
 
-/** Drops text-field focus when the keyboard is dismissed, so no cursor keeps blinking (and redrawing). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClearFocusWhenImeHidden() {

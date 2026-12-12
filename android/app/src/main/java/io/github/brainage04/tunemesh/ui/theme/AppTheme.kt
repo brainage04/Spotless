@@ -39,7 +39,6 @@ private val Colors =
         onPrimaryContainer = Color.White,
     )
 
-/** Dark theme; TuneMesh has no light mode. */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Colors) {

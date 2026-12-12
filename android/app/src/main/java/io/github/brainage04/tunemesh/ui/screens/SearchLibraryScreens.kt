@@ -76,8 +76,6 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
     val library = LocalLibrary.current
     var query by rememberSaveable { mutableStateOf("") }
     val index = library.index
-    // Searching 100,000 tracks takes longer than a frame: the results are worked out off the main thread, after a pause in typing,
-    // and the previous ones stay on screen meanwhile.
     val results by
         produceState<SearchResults?>(null, query, index, library.playlists) {
             if (query.isBlank()) {

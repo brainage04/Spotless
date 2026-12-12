@@ -1,5 +1,3 @@
-//! Widgets and pages.
-
 pub mod downloads;
 pub mod menu;
 pub mod nowplaying;

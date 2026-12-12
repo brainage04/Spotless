@@ -1,7 +1,3 @@
-//! The virtualised track list used by album, artist, playlist and search
-//! pages: double-click plays, right-click opens the track menu, playlists
-//! reorder by drag and drop. A page header can ride along as row 0.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -16,10 +12,7 @@ use crate::store::EntryRef;
 use crate::ui::menu::{self, MenuCtx};
 use crate::ui::widgets::{fmt_duration, label};
 
-/// What a track list shows. A playlist is held once, as read: a long one
-/// costs no second copy, and rows are made only for what is on screen.
 pub enum Entries {
-    /// Library paths (albums, artists, search results).
     Tracks(Vec<String>),
     Playlist(Playlist),
 }
@@ -36,7 +29,6 @@ impl Entries {
         }
     }
 
-    /// Library path; `None` for playlist lines pointing outside the library.
     fn path(&self, i: usize) -> Option<&str> {
         match self {
             Entries::Tracks(v) => v.get(i).map(String::as_str),
@@ -44,8 +36,6 @@ impl Entries {
         }
     }
 
-    /// Playlist pages: the entry's identity (`store::entry_key`), so edits
-    /// find it again in a playlist another device changed.
     fn key(&self, i: usize) -> Option<&str> {
         match self {
             Entries::Tracks(_) => None,
@@ -53,7 +43,6 @@ impl Entries {
         }
     }
 
-    /// Display text when the track is unavailable.
     fn label(&self, i: usize) -> String {
         match self {
             Entries::Tracks(_) => String::new(),
@@ -69,20 +58,16 @@ impl Entries {
     }
 }
 
-/// What a playlist row drag carries. Only rows of this app create it, so
-/// text dropped from other apps cannot reorder a playlist.
 struct DraggedEntry {
     playlist: String,
     from: EntryRef,
 }
 
 pub struct Spec {
-    /// Context name for "playing from".
     pub context: String,
     pub entries: Entries,
     pub show_album: bool,
     pub show_cover: bool,
-    /// Enables remove-from-playlist and drag-and-drop reordering.
     pub playlist: Option<String>,
     pub header: Option<gtk::Widget>,
 }
@@ -92,9 +77,6 @@ enum Item {
     Track(usize),
 }
 
-/// The list model: an optional header row, then one row per entry. Row
-/// objects are made when GTK asks for them (the rows on screen), not one
-/// per entry up front.
 mod rows {
     use gtk::subclass::prelude::*;
     use gtk::{gio, glib};
@@ -271,7 +253,6 @@ fn new_row(spec_album: bool, spec_cover: bool) -> RowW {
         root.append(&p);
         p
     });
-    // Title and album share the free width equally, in rows and the header.
     let cols = gtk::Box::builder()
         .spacing(16)
         .homogeneous(true)
@@ -320,7 +301,6 @@ fn new_row(spec_album: bool, spec_cover: bool) -> RowW {
     }
 }
 
-/// The column captions shown above the rows.
 pub fn columns_header(show_album: bool, show_cover: bool) -> gtk::Box {
     let b = gtk::Box::builder()
         .spacing(16)
@@ -346,7 +326,6 @@ pub fn columns_header(show_album: bool, show_cover: bool) -> gtk::Box {
         cols.append(&gtk::Label::builder().label("Album").xalign(0.0).build());
     }
     b.append(&cols);
-    // Same size as the rows' heart button.
     let spacer = gtk::Button::builder()
         .icon_name("tm-heart-outline-symbolic")
         .css_classes(["tm-icon-btn"])
@@ -364,7 +343,6 @@ pub fn columns_header(show_album: bool, show_cover: bool) -> gtk::Box {
     b
 }
 
-/// Builds the list. Put it directly into a `ScrolledWindow` for long lists.
 pub fn build(app: &Rc<App>, spec: Spec) -> gtk::ListView {
     let shared = Rc::new(Shared {
         entries: spec.entries,
@@ -398,9 +376,6 @@ pub fn build(app: &Rc<App>, spec: Spec) -> gtk::ListView {
             slot.append(&row.root);
             li.set_child(Some(&slot));
 
-            // Closures on a row's widgets hold the shared list weakly: it
-            // holds the rows, so a strong reference would keep the whole
-            // list alive after its page is gone.
             let (a, pos) = (app.clone(), row.pos.clone());
             let sh = Rc::downgrade(&shared);
             row.heart.connect_clicked(move |_| {

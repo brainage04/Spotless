@@ -1,5 +1,3 @@
-//! Command line, defaults and the directories the worker uses.
-
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -70,7 +68,6 @@ pub struct Args {
     pub device: Option<String>,
     pub poll: Duration,
     pub limits: Limits,
-    /// `--self-test`: check the ffmpeg setup and exit.
     pub self_test: bool,
 }
 
@@ -81,7 +78,6 @@ pub enum Parsed {
 }
 
 fuzz_pub! {
-/// `500M`, `2G`, `1.5G`, `800K` or plain bytes (binary multiples).
 fn parse_size(s: &str) -> Result<u64> {
     let s = s.trim();
     let (num, mult) = match s.char_indices().last() {
@@ -165,7 +161,6 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Parsed> {
     Ok(Parsed::Run(a))
 }
 
-/// The user's home: the real one inside a snap, else `$HOME`.
 pub fn home() -> PathBuf {
     env::var_os("SNAP_REAL_HOME")
         .or_else(|| env::var_os("HOME"))
@@ -193,7 +188,6 @@ pub fn data_home() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share")
 }
 
-/// Expands a leading `~/` like the desktop app does.
 fn expand_home(path: &str) -> PathBuf {
     match path.strip_prefix("~/") {
         Some(rest) => home().join(rest),
@@ -207,8 +201,6 @@ struct AppConfig {
     library_path: Option<String>,
 }
 
-/// `library_path` from the desktop app's `config.toml`, else
-/// `~/Music/TuneMesh`.
 pub fn default_library() -> Result<PathBuf> {
     let file = config_home().join("tunemesh").join("config.toml");
     match fs::read_to_string(&file) {
@@ -227,10 +219,6 @@ pub fn default_work_dir() -> PathBuf {
     cache_home().join("tunemesh").join("worker")
 }
 
-/// Creates `dir` with mode 0700 if missing, then refuses it unless it is a
-/// real directory owned by this user that no one else can access: another
-/// local user who controls the work directory could swap files between the
-/// download and the move into the library.
 pub fn private_dir(dir: &Path) -> Result<PathBuf> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
@@ -267,19 +255,11 @@ pub fn private_dir(dir: &Path) -> Result<PathBuf> {
     Ok(dir.canonicalize()?)
 }
 
-/// An id for this machine and process-id namespace, written to
-/// `worker.json` as `machine`. Two workers may judge each other's liveness by
-/// process id only when their ids match: the device name alone is not
-/// unique, and a sandbox (Flatpak, containers) has its own process ids.
-/// The id is a hash, so the synced file does not reveal `/etc/machine-id`.
 pub fn machine_id() -> String {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(compute_machine_id).clone()
 }
 
-/// Computed once per process: when the random fallback cannot be stored (no
-/// writable data directory, as in a build sandbox), every call would
-/// otherwise give a new id.
 fn compute_machine_id() -> String {
     let base = ["/etc/machine-id", "/var/lib/dbus/machine-id"]
         .iter()
@@ -299,9 +279,6 @@ fn hash_id(base: &str, pid_ns: &str) -> String {
     digest[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A random id kept in `file` (mode 0600), created on first use. When it
-/// cannot be stored, a fresh one per process: liveness is then never judged
-/// by process id, which is the safe side.
 fn stored_random_id(file: &Path) -> String {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -320,7 +297,6 @@ fn stored_random_id(file: &Path) -> String {
             .and_then(|mut f| f.write_all(id.as_bytes()))
             .is_ok();
     if !stored {
-        // Another worker may have written it meanwhile.
         if let Ok(existing) = fs::read_to_string(file)
             && existing.trim().len() == 32
         {
@@ -330,7 +306,6 @@ fn stored_random_id(file: &Path) -> String {
     id
 }
 
-/// This host's name.
 pub fn host_name() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: gethostname writes at most `buf.len()` bytes into `buf`.

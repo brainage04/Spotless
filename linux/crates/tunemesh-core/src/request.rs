@@ -1,10 +1,3 @@
-//! `.tunemesh/requests/<id>.json` and `.tunemesh/status/<id>.json`
-//! (contract: "Download requests", "Download status").
-//!
-//! All access goes through `fsx`, so a symlinked `.tunemesh`, `requests` or
-//! `status` directory, or a symlinked request or status file, is refused
-//! rather than followed.
-
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,15 +19,10 @@ use crate::limits::{
 const REQUESTS: &str = "requests";
 const STATUS: &str = "status";
 
-/// A request or status id: the file name without `.json`.
 pub type Id = Bounded<MAX_ID_BYTES>;
-/// Status `title`, a warning, a failure's `item` or `error`.
 pub type Text = Bounded<MAX_TEXT_BYTES>;
-/// A request's `input` (also a status's).
 pub type Input = Bounded<MAX_INPUT_BYTES>;
-/// `requestedAt`, `updatedAt`.
 pub type Timestamp = Bounded<MAX_TIMESTAMP_BYTES>;
-/// A status's `tracks`.
 pub type Tracks = TextList<MAX_TRACK_PATH_BYTES, MAX_STATUS_TRACKS>;
 
 bounded_struct! {
@@ -42,11 +30,8 @@ bounded_struct! {
     #[serde(rename_all = "camelCase")]
     pub struct Request {
         pub version: u32,
-        /// The file name decides; the JSON `id` is ignored when reading.
         #[serde(skip_deserializing)]
         pub id: Id,
-        /// Cut to `MAX_INPUT_BYTES`; `input.was_cut()` tells a request that is
-        /// too long, which the worker fails.
         pub input: Input,
         #[serde(default)]
         pub playlist: Option<Bounded<MAX_REQUEST_PLAYLIST_BYTES>>,
@@ -78,23 +63,18 @@ impl RequestState {
 }
 
 bounded_struct! {
-    /// One item of a request that could not be downloaded.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Failure {
-        /// What the item was: a title, `Artist - Title`, or its URL.
         pub item: Text,
         pub error: Text,
     }
 }
 
 bounded_struct! {
-    /// A status file: what the worker writes, and what a client reads of one
-    /// download it opens (`read_status`). Lists of downloads use `StatusRow`.
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct Status {
         pub version: u32,
-        /// The file name decides; the JSON `id` is ignored when reading.
         #[serde(skip_deserializing)]
         pub id: Id,
         pub input: Input,
@@ -107,17 +87,12 @@ bounded_struct! {
         pub message: Option<Bounded<MAX_MESSAGE_BYTES>>,
         #[serde(default)]
         pub tracks: Tracks,
-        /// Items finished so far (downloaded, already present, or failed).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub items_done: Option<u32>,
-        /// Items the request covers, once the source is listed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub items_total: Option<u32>,
-        /// Items that could not be downloaded (at most `MAX_FAILURES`).
         #[serde(default, skip_serializing_if = "BoundedVec::is_empty")]
         pub failures: BoundedVec<Failure, MAX_FAILURES>,
-        /// Things the user should know although the request went on, for
-        /// example that a source was cut to the item limit.
         #[serde(default, skip_serializing_if = "BoundedVec::is_empty")]
         pub warnings: BoundedVec<Text, MAX_WARNINGS>,
         #[serde(default)]
@@ -126,14 +101,10 @@ bounded_struct! {
 }
 
 bounded_struct! {
-    /// What a list of downloads keeps of a status file (contract: "Limits"):
-    /// the shown fields, the first warnings, and only the number of tracks
-    /// and failures. `read_status` reads the whole (cut) status of one.
     #[derive(Debug, Clone, PartialEq, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct StatusRow {
         pub version: u32,
-        /// The file name decides; the JSON `id` is ignored.
         #[serde(skip)]
         pub id: Id,
         pub input: Input,
@@ -144,18 +115,14 @@ bounded_struct! {
         pub progress: Option<f64>,
         #[serde(default)]
         pub message: Option<Bounded<MAX_MESSAGE_BYTES>>,
-        /// Number of `tracks` (at most `MAX_STATUS_TRACKS`).
         #[serde(default, rename = "tracks")]
         pub track_count: Count<MAX_STATUS_TRACKS>,
         #[serde(default)]
         pub items_done: Option<u32>,
         #[serde(default)]
         pub items_total: Option<u32>,
-        /// Number of `failures` (at most `MAX_FAILURES`).
         #[serde(default, rename = "failures")]
         pub failure_count: Count<MAX_FAILURES>,
-        /// The first `MAX_LISTED_WARNINGS` warnings; `warning_count` counts
-        /// all of them.
         #[serde(default)]
         pub warnings: BoundedVec<Text, MAX_LISTED_WARNINGS>,
         #[serde(default)]
@@ -164,14 +131,12 @@ bounded_struct! {
 }
 
 impl StatusRow {
-    /// Number of warnings in the file (at most `MAX_WARNINGS`).
     pub fn warning_count(&self) -> usize {
         self.warnings.total().min(MAX_WARNINGS)
     }
 }
 
 bounded_struct! {
-    /// Only the `state` of a status file (the worker's sweep).
     #[derive(Deserialize)]
     struct StateOnly {
         #[serde(rename = "version")]
@@ -220,12 +185,10 @@ fn file_name(id: &str) -> String {
     format!("{id}.json")
 }
 
-/// `.tunemesh/<sub>`, refusing symlinks on the way.
 fn open_dir(root: &Path, sub: &str, create: bool) -> io::Result<Dir> {
     Dir::open(root)?.sub(&format!("{TUNEMESH_DIR}/{sub}"), create)
 }
 
-/// A new id: Unix milliseconds, `-`, 8 lowercase hex characters.
 pub fn new_id() -> String {
     let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -233,15 +196,12 @@ pub fn new_id() -> String {
     format!("{ms}-{:08x}", fastrand::u32(..))
 }
 
-/// Sort key: the numeric millisecond prefix, then the whole id.
 pub fn order_key(id: &str) -> (u128, &str) {
     let prefix = id.split('-').next().unwrap_or("");
     (prefix.parse().unwrap_or(u128::MAX), id)
 }
 
 impl Request {
-    /// A new request; `input` is trimmed and, like the other fields, cut to
-    /// its limit (`write` refuses one whose input was too long).
     pub fn new(
         input: &str,
         playlist: Option<String>,
@@ -259,9 +219,6 @@ impl Request {
         }
     }
 
-    /// Writes the request file. A request whose input is longer than
-    /// `MAX_INPUT_BYTES` is not written (the worker would fail it): the
-    /// error says it is too long.
     pub fn write(&self, root: &Path) -> io::Result<()> {
         if self.input.was_cut() {
             return Err(io::Error::new(
@@ -280,17 +237,11 @@ impl Status {
         write_status_json(root, &self.id, &json)
     }
 
-    /// The file `write` writes: the status (whose fields are within the
-    /// contract's limits by their types), cut to `MAX_JSON_BYTES` as a whole
-    /// (readers skip larger files): while it is larger, `tracks`, then
-    /// `failures`, then `warnings` lose entries from the end.
     pub fn to_json(&self) -> serde_json::Result<Vec<u8>> {
         let mut s = self.clone();
         loop {
             let json = serde_json::to_vec_pretty(&s)?;
             let lists_empty = s.tracks.is_empty() && s.failures.is_empty() && s.warnings.is_empty();
-            // Without the lists it always fits: the other fields' limits
-            // add up to far less.
             if json.len() as u64 <= MAX_JSON_BYTES || lists_empty {
                 return Ok(json);
             }
@@ -301,14 +252,12 @@ impl Status {
         }
     }
 
-    /// Records a warning, keeping at most `MAX_WARNINGS` of them.
     pub fn add_warning(&mut self, warning: String) {
         if self.warnings.len() < MAX_WARNINGS && !self.warnings.iter().any(|w| **w == *warning) {
             self.warnings.push(Text::from_string(warning));
         }
     }
 
-    /// Records a failed item, keeping at most `MAX_FAILURES` of them.
     pub fn add_failure(&mut self, item: String, error: String) {
         if self.failures.len() < MAX_FAILURES {
             self.failures.push(Failure {
@@ -319,28 +268,20 @@ impl Status {
     }
 }
 
-/// Drops entries (`pop`) until their JSON adds up to `excess` bytes;
-/// returns how many bytes are still to go.
 fn shed<T: Serialize>(mut pop: impl FnMut() -> Option<T>, mut excess: usize) -> usize {
     while excess > 0
         && let Some(item) = pop()
     {
-        // A lower bound of what the entry takes in the file (where it is
-        // indented more and followed by a comma).
         let len = serde_json::to_vec_pretty(&item).map_or(1, |j| j.len());
         excess = excess.saturating_sub(len);
     }
     excess
 }
 
-/// Whether a request was cancelled: its request file no longer exists (or is
-/// no longer a regular file in a real `.tunemesh/requests` directory).
 pub fn is_cancelled(root: &Path, id: &str) -> bool {
     !open_dir(root, REQUESTS, false).is_ok_and(|d| d.is_file(&file_name(id)))
 }
 
-/// Ids of the `<id>.json` entries in `dir`, oldest first. Symlinks and other
-/// non-regular entries are included so callers can report and remove them.
 fn ids_in(dir: &Dir) -> Vec<String> {
     let mut ids: Vec<String> = dir
         .entries()
@@ -367,23 +308,18 @@ fn read_bytes(dir: &Dir, id: &str) -> io::Result<Vec<u8>> {
     dir.read(&file_name(id), MAX_JSON_BYTES)
 }
 
-/// A request file's contents, read as `<id>.json` (the id comes from the
-/// file name, not the contents), cut to the contract's limits.
 pub fn parse_request(bytes: &[u8], id: &str) -> io::Result<Request> {
     let mut r: Request = serde_json::from_slice(bytes).map_err(io::Error::other)?;
     r.id = Id::new(id);
     Ok(r)
 }
 
-/// A status file's contents, read as `<id>.json`, cut to the contract's
-/// limits.
 pub fn parse_status(bytes: &[u8], id: &str) -> io::Result<Status> {
     let mut s: Status = serde_json::from_slice(bytes).map_err(io::Error::other)?;
     s.id = Id::new(id);
     Ok(s)
 }
 
-/// What a list of downloads keeps of a status file (`StatusRow`).
 pub fn parse_status_row(bytes: &[u8], id: &str) -> io::Result<StatusRow> {
     let mut s: StatusRow = serde_json::from_slice(bytes).map_err(io::Error::other)?;
     s.id = Id::new(id);
@@ -403,10 +339,6 @@ fn read_state_in(dir: &Dir, id: &str) -> io::Result<RequestState> {
     Ok(s.state)
 }
 
-/// The oldest `max` requests (by numeric id prefix), parsed and cut.
-/// Unparseable or unreadable files among them (including symlinks) are
-/// returned separately with their id and error. The third value counts
-/// every request file, so callers can tell how many were left out.
 pub fn list_oldest_requests(
     root: &Path,
     max: usize,
@@ -427,7 +359,6 @@ pub fn list_oldest_requests(
     (ok, bad, total)
 }
 
-/// One download as clients list it: a request, its status, or both.
 #[derive(Debug, Clone)]
 pub struct Recent {
     pub id: String,
@@ -435,11 +366,6 @@ pub struct Recent {
     pub status: Option<StatusRow>,
 }
 
-/// The newest `MAX_LISTED_REQUESTS` ids over requests and status files
-/// together, newest first, each with whatever of the two could be read (cut
-/// to what a list shows); plus the number of distinct ids in both
-/// directories, so clients can say how many more there are (contract:
-/// "Limits").
 pub fn recent(root: &Path) -> (Vec<Recent>, usize) {
     let requests = open_dir(root, REQUESTS, false).ok();
     let statuses = open_dir(root, STATUS, false).ok();
@@ -467,27 +393,22 @@ pub fn recent(root: &Path) -> (Vec<Recent>, usize) {
     (rows, total)
 }
 
-/// Ids of the request files, oldest first, without reading them.
 pub fn request_ids(root: &Path) -> Vec<String> {
     open_dir(root, REQUESTS, false)
         .map(|d| ids_in(&d))
         .unwrap_or_default()
 }
 
-/// Ids of the status files, oldest first, without reading them.
 pub fn status_ids(root: &Path) -> Vec<String> {
     open_dir(root, STATUS, false)
         .map(|d| ids_in(&d))
         .unwrap_or_default()
 }
 
-/// One status file, cut to the contract's limits (tracks, failures and
-/// warnings included).
 pub fn read_status(root: &Path, id: &str) -> Option<Status> {
     read_status_in(&open_dir(root, STATUS, false).ok()?, id).ok()
 }
 
-/// Only the `state` of one status file, if it is a valid status.
 pub fn read_state(root: &Path, id: &str) -> Option<RequestState> {
     read_state_in(&open_dir(root, STATUS, false).ok()?, id).ok()
 }
@@ -500,25 +421,18 @@ fn remove(root: &Path, sub: &str, id: &str) -> io::Result<()> {
     }
 }
 
-/// Client-side cancellation: deletes the request file.
 pub fn cancel(root: &Path, id: &str) -> io::Result<()> {
     remove(root, REQUESTS, id)
 }
 
-/// Deletes a status file (a missing one is not an error).
 pub fn remove_status(root: &Path, id: &str) -> io::Result<()> {
     remove(root, STATUS, id)
 }
 
-/// Writes `json`, a status as `Status::to_json` made it, as the status file
-/// of `id` (atomically).
 pub fn write_status_json(root: &Path, id: &str, json: &[u8]) -> io::Result<()> {
     open_dir(root, STATUS, true)?.write_atomic(&file_name(id), json)
 }
 
-/// Status ids whose request file is gone, oldest first, with whether each is
-/// among the newest `MAX_LISTED_REQUESTS` status ids. Only file names are
-/// read.
 fn orphan_status_ids(root: &Path) -> (Option<Dir>, Vec<(String, bool)>) {
     let Ok(dir) = open_dir(root, STATUS, false) else {
         return (None, Vec::new());
@@ -535,9 +449,6 @@ fn orphan_status_ids(root: &Path) -> (Option<Dir>, Vec<(String, bool)>) {
     (Some(dir), orphans)
 }
 
-/// Client-side "Clear": deletes every status file in a final state whose
-/// request file is gone (not only the listed ones), reading one file at a
-/// time and only its `state`. Returns how many were removed.
 pub fn clear_finished(root: &Path) -> usize {
     let (Some(dir), orphans) = orphan_status_ids(root) else {
         return 0;
@@ -549,29 +460,14 @@ pub fn clear_finished(root: &Path) -> usize {
         .count()
 }
 
-/// What `sweep` did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Sweep {
-    /// Ids of unfinished statuses set to `cancelled`.
     pub cancelled: Vec<String>,
-    /// Final statuses deleted.
     pub pruned: usize,
-    /// Status files that are not valid statuses (over the limit, not JSON,
-    /// no `state`) deleted.
     pub invalid: usize,
-    /// Errors writing or deleting, by id.
     pub errors: Vec<(String, String)>,
 }
 
-/// The worker's sweep (contract: "Download status"): of the status files
-/// whose request file is gone, read one at a time, oldest first, and only
-/// for their `state`, an unfinished one is set to `cancelled` (its request
-/// was cancelled while no worker was watching), and a final one, or a
-/// regular file that is not a valid status, that is not among the newest
-/// `MAX_LISTED_REQUESTS` status ids is deleted; at most `MAX_SWEEP_CHANGES`
-/// of them (tried) per call, the rest wait for the next. So beyond those
-/// changes a pass reads at most the newest `MAX_LISTED_REQUESTS` files.
-/// Memory does not grow with the number of status files beyond their names.
 pub fn sweep(root: &Path) -> Sweep {
     let mut done = Sweep::default();
     let (Some(dir), orphans) = orphan_status_ids(root) else {
@@ -585,13 +481,9 @@ pub fn sweep(root: &Path) -> Sweep {
         }
         let state = match read_state_in(&dir, &id) {
             Ok(state) => Some(state),
-            // A regular file that is not a valid status (over the limit,
-            // not JSON, no `state`): no client lists it either.
             Err(_) if dir.is_file(&file_name(&id)) => None,
-            // Gone meanwhile, or a symlink or directory: left alone.
             Err(_) => continue,
         };
-        // A request file written since the ids were listed.
         if !is_cancelled(root, &id) {
             continue;
         }

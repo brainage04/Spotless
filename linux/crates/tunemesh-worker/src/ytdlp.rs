@@ -1,13 +1,3 @@
-//! Downloads through yt-dlp: URLs other than Spotify, searches, and the
-//! audio for Spotify tracks.
-//!
-//! yt-dlp only reaches the network through the worker's egress proxy
-//! (`--proxy`, plus the proxy variables for the ffmpeg it may start), and
-//! only formats served over plain HTTP(S), HLS or DASH fetched by yt-dlp's
-//! own downloader are accepted, so every request it makes passes the
-//! proxy's address checks. Its ffmpeg and ffprobe runs go through
-//! `ffshim`, which confines them to plain media files in the job directory.
-
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -17,37 +7,26 @@ use crate::child::{self, End, Stop, Stream};
 use crate::job::{Job, SourceResult};
 use crate::{log, netguard};
 
-/// `<Artist>/<Album or Singles>/<Title> [<id>].<ext>` from YouTube Music
-/// fields with uploader/title fallbacks. Fields are capped in bytes so that
-/// even after `--windows-filenames` turns ASCII characters into 3-byte
-/// full-width ones a name stays below 255 bytes and the `[<id>]` suffix
-/// survives whole; the worker shortens names to the contract's 120 bytes
-/// (keeping the suffix) when it moves the file into the library.
+// Byte-cap template fields so --windows-filenames full-width expansion stays below 255 bytes.
 const OUTPUT_TEMPLATE: &str = "%(artists.0,artist,creator,uploader,channel).80B/%(album|Singles).80B/%(track,title).70B [%(id)s].%(ext)s";
 
-/// Crops the thumbnail to a centred square while converting it to JPEG.
 const SQUARE_THUMBNAIL: &str = "ThumbnailsConvertor+ffmpeg_o:-c:v mjpeg -qmin 1 -q:v 2 -vf crop=\"'if(gt(ih,iw),iw,ih)':'if(gt(iw,ih),ih,iw)'\"";
 
-/// Same fallbacks as the `<Artist>` directory in `OUTPUT_TEMPLATE`.
 const PRIMARY_ARTIST_AS_ALBUM_ARTIST: &str =
     "%(artists.0,artist,creator,uploader,channel)s:%(meta_album_artist)s";
 
 const PROGRESS_TEMPLATE: &str = "download:TMPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s";
 
-/// Audio first; only protocols yt-dlp downloads itself (no ffmpeg, RTMP or
-/// other network input that could bypass the proxy).
 const FORMAT: &str =
     "ba[protocol^=http]/ba[protocol=m3u8_native]/b[protocol^=http]/b[protocol=m3u8_native]";
 
-/// The base yt-dlp command for a job.
 pub fn command(job: &Job) -> Command {
     let t = &job.tools;
     let proxy = job.ctx.proxy.url();
     let work = &job.ctx.work_dir;
     let run = &job.ctx.run;
     let mut c = Command::new(&t.yt_dlp);
-    // The proxy (with its per-run password) reaches yt-dlp through the
-    // environment only, which other users cannot read, unlike argv.
+    // Pass proxy URL with per-run credential via env only, never argv (readable by other local users).
     c.args([
         "--ignore-config",
         "--no-playlist",
@@ -59,8 +38,6 @@ pub fn command(job: &Job) -> Command {
         c.arg("--js-runtimes")
             .arg(format!("deno:{}", deno.display()));
     }
-    // ffmpeg and ffprobe only through the confining shim; without it the
-    // postprocessors fail rather than run unconfined.
     match crate::ffshim::install(run.path()) {
         Ok(dir) => {
             c.arg("--ffmpeg-location").arg(dir);
@@ -101,7 +78,6 @@ pub struct Listing {
     pub title: Option<String>,
     pub is_playlist: bool,
     pub items: Vec<Item>,
-    /// Items in the whole playlist, when the site says.
     pub count: Option<usize>,
 }
 
@@ -174,7 +150,6 @@ pub fn parse_listing(v: &Value, input: &str) -> Listing {
     }
 }
 
-/// An error message for a failed run, preferring a proxy refusal.
 fn failure_text(job: &Job, outcome: &child::Outcome) -> String {
     match job.ctx.proxy.take_refusals().pop() {
         Some(refusal) => format!("Blocked a connection: {refusal}"),
@@ -182,8 +157,6 @@ fn failure_text(job: &Job, outcome: &child::Outcome) -> String {
     }
 }
 
-/// Lists what `target` refers to without downloading: at most `end` entries
-/// (`--playlist-end`), or the entries in `items` (`--playlist-items`).
 pub fn list(
     job: &Job,
     target: &str,
@@ -224,36 +197,29 @@ pub fn list(
     }
 }
 
-/// The fraction (0 to 1) a `PROGRESS_TEMPLATE` line reports.
 pub fn parse_progress(line: &str) -> Option<f64> {
     let mut it = line.strip_prefix("TMPROG ")?.split(' ');
     let done = it.next()?.parse::<f64>().ok().filter(|d| *d >= 0.0)?;
     let total = it.next().and_then(|t| t.parse::<f64>().ok());
     let estimate = it.next().and_then(|t| t.parse::<f64>().ok());
     let total = total.or(estimate).filter(|t| *t > 0.0)?;
-    let fraction = done / total; // NaN for inf / inf
+    let fraction = done / total;
     (!fraction.is_nan()).then(|| fraction.clamp(0.0, 1.0))
 }
 
 pub enum Fetch {
     File(PathBuf),
-    /// yt-dlp skipped the item (match filter or size limit); the text says why.
     Skipped(String),
     Failed(String),
     Stopped(Stop),
 }
 
-/// What to download and how to name it.
 pub struct Target<'a> {
     pub url: &'a str,
-    /// yt-dlp output template, relative to the job directory.
     pub output: &'a str,
-    /// Accepted duration range in seconds (Spotify matches).
     pub window: Option<(u64, u64)>,
 }
 
-/// Downloads one item into the job's scratch directory. `index`/`total`
-/// place its progress within the request.
 pub fn fetch(job: &mut Job, target: &Target, index: usize, total: usize) -> Fetch {
     let ctx = job.ctx;
     let limits = &ctx.limits;
@@ -276,8 +242,6 @@ pub fn fetch(job: &mut Job, target: &Target, index: usize, total: usize) -> Fetc
         &filter,
         "--extract-audio",
         "--embed-metadata",
-        // YouTube Music joins all artists into one tag ("A, B"); the album
-        // artist names the primary one so albums group under it.
         "--parse-metadata",
         PRIMARY_ARTIST_AS_ALBUM_ARTIST,
         "--embed-thumbnail",
@@ -288,7 +252,6 @@ pub fn fetch(job: &mut Job, target: &Target, index: usize, total: usize) -> Fetc
         "--windows-filenames",
         "--no-mtime",
         "--no-part",
-        // Printed before the match filter runs, so a skip can be explained.
         "--print",
         "pre_process:TMINFO %(duration)s %(is_live)s",
         "--print",
@@ -329,7 +292,6 @@ pub fn fetch(job: &mut Job, target: &Target, index: usize, total: usize) -> Fetc
             },
             || {
                 if let Some(frac) = progress_cell.borrow_mut().take() {
-                    // Leave headroom for post-processing.
                     job_ref.status.progress =
                         Some(((index as f64 + frac * 0.9) / total.max(1) as f64).clamp(0.0, 1.0));
                     job_ref.flush(false);
@@ -371,10 +333,7 @@ fn skip_reason(job: &Job, info: Option<(Option<f64>, bool)>, window: Option<(u64
     }
 }
 
-/// Downloads an item and moves it into the library.
 fn download_one(job: &mut Job, item: &Item, index: usize, total: usize) -> Result<String, Fail> {
-    // Playlist entries can point anywhere; checked here for a clear message,
-    // enforced by the proxy.
     netguard::check_url(&item.url).map_err(Fail::Error)?;
     job.check_space().map_err(Fail::Error)?;
     let target = Target {
@@ -391,8 +350,6 @@ fn download_one(job: &mut Job, item: &Item, index: usize, total: usize) -> Resul
     }
 }
 
-/// Downloads every item in order, deduplicating by source id, and keeps
-/// going past failures.
 fn download_all(job: &mut Job, items: &[Item], result: &mut SourceResult) {
     let total = items.len();
     result.total = total;
@@ -425,20 +382,12 @@ fn download_all(job: &mut Job, items: &[Item], result: &mut SourceResult) {
     }
 }
 
-/// What a YouTube or YouTube Music link's `list=` parameter makes it
-/// (contract: "YouTube links").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum YouTubeList {
-    /// No list, an empty one, or an auto-generated mix (`RD...`): the one
-    /// video.
     Single,
-    /// An album (`OLAK5uy_...`) or playlist: the whole list, as
-    /// `https://<host>/playlist?list=<id>`.
     List(String),
 }
 
-/// Applies the contract's rule to `url`; `None` if it is not a YouTube or
-/// YouTube Music link.
 pub fn youtube_list(url: &str) -> Option<YouTubeList> {
     let (scheme, rest) = url.split_once("://")?;
     if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
@@ -476,7 +425,6 @@ pub fn run_url(job: &mut Job, url: &str) -> SourceResult {
     if let Err(e) = netguard::check_url(url) {
         return SourceResult::fatal(e);
     }
-    // A video link inside a playlist or album downloads the whole list.
     let playlist_url;
     let url = match youtube_list(url) {
         Some(YouTubeList::List(u)) => {
@@ -486,7 +434,6 @@ pub fn run_url(job: &mut Job, url: &str) -> SourceResult {
         _ => url,
     };
     let max = job.ctx.limits.max_items;
-    // One more than allowed tells whether the source was cut.
     let mut listing = match list(job, url, None, Some(max + 1)) {
         Ok(l) => l,
         Err(Fail::Stopped(s)) => return SourceResult::stopped(s),
@@ -514,12 +461,10 @@ pub fn run_url(job: &mut Job, url: &str) -> SourceResult {
     result
 }
 
-/// `1 item`, `2 items`.
 pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Why a source was cut to `max` items.
 pub fn limit_note(max: usize) -> String {
     format!(
         "a request downloads at most {} (--max-items)",
@@ -541,7 +486,6 @@ pub fn percent_encode(s: &str) -> String {
     out
 }
 
-/// The YouTube Music "songs" search for `text`.
 pub fn music_search_url(text: &str) -> String {
     format!(
         "https://music.youtube.com/search?q={}#songs",
@@ -549,7 +493,6 @@ pub fn music_search_url(text: &str) -> String {
     )
 }
 
-/// Search: the first YouTube Music song result, else the first YouTube result.
 pub fn run_search(job: &mut Job, text: &str) -> SourceResult {
     let mut result = SourceResult::default();
     let targets = [music_search_url(text), format!("ytsearch1:{text}")];

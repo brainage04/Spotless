@@ -1,16 +1,12 @@
-//! Tests: the heap bytes a piece of code keeps, counted per thread by a
-//! global allocator that wraps the system one.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 thread_local! {
-    /// Bytes allocated minus bytes freed by this thread.
     static LIVE: Cell<isize> = const { Cell::new(0) };
 }
 
 fn add(n: isize) {
-    // `try_with`: a thread being torn down has no counter left.
+    // try_with avoids panicking while a thread is being torn down.
     let _ = LIVE.try_with(|l| l.set(l.get() + n));
 }
 
@@ -47,8 +43,6 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOC: Counting = Counting;
 
-/// Runs `f` on this thread and returns its result with the bytes it
-/// allocated on this thread and did not free: what the result keeps.
 pub fn retained<R>(f: impl FnOnce() -> R) -> (R, usize) {
     let before = LIVE.with(Cell::get);
     let r = f();

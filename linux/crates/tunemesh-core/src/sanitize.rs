@@ -1,6 +1,3 @@
-//! File and directory names written by TuneMesh (contract: "Audio files").
-
-/// Maximum length of one path component in bytes.
 pub const MAX_COMPONENT_BYTES: usize = 120;
 
 fn is_forbidden(c: char) -> bool {
@@ -13,8 +10,6 @@ fn replace_chars(s: &str) -> String {
         .collect()
 }
 
-/// Cuts `s` to at most `max` bytes on a character boundary, dropping white
-/// space the cut leaves at the end (sanitising again would trim it).
 fn truncate_bytes(s: &mut String, max: usize) {
     if s.len() > max {
         let mut end = max;
@@ -26,8 +21,6 @@ fn truncate_bytes(s: &mut String, max: usize) {
     }
 }
 
-/// Replaces trailing `.`/space with `_` and a leading `.` (which would hide
-/// the file from every reader) with `_`.
 fn fix_ends(s: &mut String) {
     if s.starts_with('.') {
         s.replace_range(0..1, "_");
@@ -40,7 +33,6 @@ fn fix_ends(s: &mut String) {
     }
 }
 
-/// Sanitises one path component (an artist, album or playlist name).
 pub fn component(name: &str) -> String {
     let mut s = replace_chars(name.trim());
     truncate_bytes(&mut s, MAX_COMPONENT_BYTES);
@@ -48,9 +40,6 @@ pub fn component(name: &str) -> String {
     if s.is_empty() { "_".to_owned() } else { s }
 }
 
-/// Sanitises a file name made of a free-form `stem` and a fixed `suffix`
-/// (for example `" [dQw4w9WgXcQ].opus"`): the stem is shortened first so the
-/// suffix, which carries the source id and extension, always survives.
 pub fn file_name(stem: &str, suffix: &str) -> String {
     let suffix = replace_chars(suffix);
     let mut stem = replace_chars(stem.trim());
@@ -61,8 +50,6 @@ pub fn file_name(stem: &str, suffix: &str) -> String {
         &mut stem,
         MAX_COMPONENT_BYTES.saturating_sub(suffix.len()).max(1),
     );
-    // Empty, or cut to nothing (a multi-byte first character and a suffix
-    // that leaves one byte).
     if stem.is_empty() {
         stem.push('_');
     }
