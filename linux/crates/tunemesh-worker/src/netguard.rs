@@ -214,7 +214,7 @@ pub fn routes_v4(table: &str) -> Vec<Net> {
         if iface == "lo" || gateway != 0 || flags & RTF_GATEWAY != 0 {
             continue;
         }
-        // /proc/net/route stores IPv4 addresses in host byte order of a big-endian value (raw memory bytes).
+        // /proc/net/route stores IPv4 addresses as little-endian hex of network bytes, so to_le_bytes() recovers memory order.
         let addr = Ipv4Addr::from(dest.to_le_bytes());
         out.push(Net::new(IpAddr::V4(addr), mask.count_ones() as u8));
     }

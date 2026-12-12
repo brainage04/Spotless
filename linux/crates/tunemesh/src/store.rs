@@ -83,6 +83,8 @@ pub struct Store {
     playlists_loading: Cell<bool>,
     playlists_again: Cell<bool>,
     writes: Cell<u64>,
+    /// Tests: makes the next reload's thread report that it has read the
+    /// files, then wait to be released before it hands them over.
     #[cfg(test)]
     reload_pause: RefCell<Option<ReloadPause>>,
     listeners: RefCell<Vec<Listener>>,
@@ -212,11 +214,14 @@ impl Store {
         self.scanning.get()
     }
 
+    /// Tests: runs the main loop until the library and playlist threads
+    /// have reported.
     #[cfg(test)]
     fn settle(&self) {
         self.settle_for(Duration::from_secs(10));
     }
 
+    /// Tests: `settle`, waiting up to `max`.
     #[cfg(test)]
     pub fn settle_for(&self, max: Duration) {
         let ctx = glib::MainContext::ref_thread_default();
@@ -226,6 +231,9 @@ impl Store {
         }
     }
 
+    /// Tests: starts a reload whose thread, once it has read the files,
+    /// waits to hand them over. Returns a receiver that gets a message
+    /// when the files are read and a sender that releases the reload.
     #[cfg(test)]
     pub fn start_paused_reload(
         &self,
@@ -237,6 +245,7 @@ impl Store {
         (read_rx, go_tx)
     }
 
+    /// Tests: stops watching the folder, so only the test starts reloads.
     #[cfg(test)]
     pub fn stop_watching(&self) {
         let ctx = glib::MainContext::ref_thread_default();
@@ -923,6 +932,8 @@ fn delete_files(root: &Path, paths: &[String]) -> (Vec<String>, io::Result<()>) 
 
 type Stamp = (u64, std::time::SystemTime);
 
+/// Tests: the reload thread sends on the first when it has read the files
+/// and waits on the second before it hands them over.
 #[cfg(test)]
 type ReloadPause = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
@@ -1092,6 +1103,8 @@ fn watch_library(
     Ok(watcher)
 }
 
+/// Tests: starts a background playlist edit with its `done` callback and
+/// runs the main loop until it reports.
 #[cfg(test)]
 pub fn wait_for<T: 'static>(start: impl FnOnce(Box<dyn FnOnce(io::Result<T>)>)) -> io::Result<T> {
     let out: Rc<RefCell<Option<io::Result<T>>>> = Rc::default();

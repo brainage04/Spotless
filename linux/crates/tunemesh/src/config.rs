@@ -69,6 +69,8 @@ fn cache_base() -> PathBuf {
     glib::user_cache_dir()
 }
 
+/// Unit tests never touch the developer's real config, state or cache:
+/// each test process gets its own folder under the temporary directory.
 #[cfg(test)]
 fn test_home() -> PathBuf {
     std::env::temp_dir().join(format!("tunemesh-test-home-{}", std::process::id()))

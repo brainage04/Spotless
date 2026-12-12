@@ -836,7 +836,7 @@ fn shrinkable(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .build()
 }
 
-// malloc_trim returns freed arenas after large pages (40k-track albums) that glibc otherwise retains.
+// Release free heap pages after large pages (40k-track albums) that glibc otherwise retains.
 fn trim_heap_soon() {
     thread_local! {
         static PENDING: Cell<bool> = const { Cell::new(false) };
@@ -851,12 +851,15 @@ fn trim_heap_soon() {
     });
 }
 
+/// What the GUI tests look at.
 #[cfg(test)]
 impl App {
+    /// The root widget of the page shown.
     pub fn page_widget(&self) -> Option<gtk::Widget> {
         self.content.first_child()
     }
 
+    /// The queue panel's widget.
     pub fn queue_widget(&self) -> gtk::Widget {
         let q = self.queue_panel.borrow();
         q.as_ref().expect("queue panel").widget.clone().upcast()
