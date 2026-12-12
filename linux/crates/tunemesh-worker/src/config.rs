@@ -297,6 +297,7 @@ fn stored_random_id(file: &Path) -> String {
             .and_then(|mut f| f.write_all(id.as_bytes()))
             .is_ok();
     if !stored {
+        // Another worker may have written it meanwhile.
         if let Ok(existing) = fs::read_to_string(file)
             && existing.trim().len() == 32
         {
