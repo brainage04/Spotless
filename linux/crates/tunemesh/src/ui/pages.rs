@@ -340,20 +340,9 @@ fn home(app: &Rc<App>) -> Page {
         b.append(&s);
     }
 
-    let mut seen = Vec::new();
-    for ai in recent_albums {
-        if let Some(i) = lib.artist_index(&lib.albums[ai].artist)
-            && !seen.contains(&i)
-        {
-            seen.push(i);
-            if seen.len() >= 12 {
-                break;
-            }
-        }
-    }
+    let seen = lib.recent_artists(&recent_albums, 12);
     let artists: Vec<gtk::Widget> = seen
         .into_iter()
-        .take(12)
         .map(|i| {
             let t = Tile::new(true);
             artist_tile(app, &lib, i, &t);

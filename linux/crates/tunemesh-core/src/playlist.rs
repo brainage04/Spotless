@@ -454,7 +454,11 @@ fn read_raw_lines(
     };
 
     loop {
-        let avail = reader.fill_buf()?;
+        let avail = match reader.fill_buf() {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
         if avail.is_empty() {
             if !buf.is_empty() {
                 emit(&buf)?;
@@ -648,16 +652,21 @@ fn push_u64(out: &mut String, mut n: u64) {
     }
 }
 
+const EXTM3U_HEADER: &str = "#EXTM3U\n";
+const EST_ENTRY_OVERHEAD_BYTES: usize = 32;
+const SERIALIZE_CAP_HEADROOM: usize = 1024;
+const MAX_SUMMARY_PREALLOC: usize = 64;
+
 /// Serialises entries: `#EXTM3U`, then `#EXTINF` + path per entry, LF endings.
 pub fn serialize(entries: &Entries, info: &dyn Fn(&str) -> Option<TrackInfo>) -> String {
     let est = entries
         .text
         .len()
-        .saturating_add(entries.len().saturating_mul(32))
-        .saturating_add(8)
-        .min(MAX_PLAYLIST_BYTES as usize + 1024);
+        .saturating_add(entries.len().saturating_mul(EST_ENTRY_OVERHEAD_BYTES))
+        .saturating_add(EXTM3U_HEADER.len())
+        .min(MAX_PLAYLIST_BYTES as usize + SERIALIZE_CAP_HEADROOM);
     let mut out = String::with_capacity(est);
-    out.push_str("#EXTM3U\n");
+    out.push_str(EXTM3U_HEADER);
     let mut scratch = String::new();
     // An entry with a line break would turn into two lines.
     for e in entries.iter().filter(|e| !has_line_break(e.path)) {
@@ -841,7 +850,7 @@ impl Playlist {
     /// `read`'s rules (and limits) without building the entries.
     pub fn summary(root: &Path, name: &str, first: usize) -> io::Result<Summary> {
         let mut count = 0usize;
-        let mut first_tracks = Vec::with_capacity(first.min(64));
+        let mut first_tracks = Vec::with_capacity(first.min(MAX_SUMMARY_PREALLOC));
         let mut resolved = String::new();
         read_file(root, name, |r| {
             read_raw_lines(r, |bytes| {
@@ -853,8 +862,8 @@ impl Playlist {
                     return Ok(());
                 }
                 if first_tracks.len() >= first && b0 > b' ' && b0 < 0x80 {
-                    // Printable ASCII other than `#`: guaranteed non-blank and
-                    // not a comment, so UTF-8 decoding is skipped once the
+                    // Non-whitespace ASCII other than `#`: guaranteed non-blank
+                    // and not a comment, so UTF-8 decoding is skipped once the
                     // cover sample is full.
                     count += 1;
                     if count > MAX_ENTRIES {
@@ -1855,5 +1864,37 @@ mod tests {
                 read_entries(BufReader::with_capacity(cap, bad.as_bytes()), root).unwrap_err();
             assert!(is_too_large(&err), "cap={cap}: {err}");
         }
+    }
+
+    #[test]
+    fn read_entries_retries_interrupted_io() {
+        struct InterruptOnce<'a> {
+            inner: &'a [u8],
+            interrupted: bool,
+        }
+        impl io::Read for InterruptOnce<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if !self.interrupted {
+                    self.interrupted = true;
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, "eintr"));
+                }
+                let n = self.inner.len().min(buf.len());
+                buf[..n].copy_from_slice(&self.inner[..n]);
+                self.inner = &self.inner[n..];
+                Ok(n)
+            }
+        }
+        let root = Path::new("/r");
+        let text = b"#EXTM3U\n../A/b.mp3\n../C/d.mp3\n";
+        let got = read_entries(
+            BufReader::new(InterruptOnce {
+                inner: text,
+                interrupted: false,
+            }),
+            root,
+        )
+        .unwrap();
+        let paths: Vec<&str> = got.iter().map(|e| e.track().unwrap()).collect();
+        assert_eq!(paths, vec!["A/b.mp3", "C/d.mp3"]);
     }
 }

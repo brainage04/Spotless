@@ -195,13 +195,15 @@ fn intern_entries<'a>(
     out
 }
 
+const MAX_INTERN_INITIAL_CAP: usize = 65_536;
+
 /// The three-way merge of the contract (steps 1 to 3): `winner` and `copy`
 /// merged against `base` (`None`: no base, a union).
 pub fn merge(base: Option<&Entries>, winner: &Entries, copy: &Entries) -> Entries {
     // Intern every unique entry key once into a dense u32 id so counting,
     // reorder checks and anchor matching all run on flat vectors instead of
     // re-hashing strings across multiple HashMaps.
-    let cap = winner.len().max(copy.len()).min(65_536);
+    let cap = winner.len().max(copy.len()).min(MAX_INTERN_INITIAL_CAP);
     let mut ids: HashMap<&str, u32> = HashMap::with_capacity(cap);
     let mut counts: Vec<[u32; 3]> = Vec::with_capacity(cap); // [base, winner, copy]
     let w_ids = intern_entries(winner, 1, &mut ids, &mut counts);
