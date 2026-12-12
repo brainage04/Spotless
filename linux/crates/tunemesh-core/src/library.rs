@@ -603,9 +603,10 @@ struct ScanDir {
     cover: Option<String>,
 }
 
-struct ScanBatch {
+struct ScanBatch<'a> {
     dir: Arc<ScanDir>,
     names: Vec<String>,
+    guard: BatchGuard<'a>,
 }
 
 fn format_rel(rel_dir: &str, name: &str, out: &mut String) {
@@ -665,6 +666,18 @@ struct BatchGuard<'a> {
     remaining: usize,
 }
 
+impl<'a> BatchGuard<'a> {
+    fn new(progress: &'a (Mutex<PoolProgress>, Condvar), remaining: usize) -> Self {
+        if let Ok(mut state) = progress.0.lock() {
+            state.pending_batches += 1;
+        }
+        Self {
+            progress,
+            remaining,
+        }
+    }
+}
+
 impl Drop for BatchGuard<'_> {
     fn drop(&mut self) {
         let (lock, cvar) = self.progress;
@@ -720,22 +733,21 @@ fn scan_with_limit(
     };
 
     std::thread::scope(|scope| {
-        let mut pool_tx: Option<mpsc::SyncSender<ScanBatch>> = None;
+        let mut pool_tx: Option<mpsc::SyncSender<ScanBatch<'_>>> = None;
         let mut pool_unavailable = false;
-        let mut ensure_pool = || -> Option<mpsc::SyncSender<ScanBatch>> {
+        let mut ensure_pool = || -> Option<mpsc::SyncSender<ScanBatch<'_>>> {
             if pool_unavailable {
                 return None;
             }
             if let Some(tx) = &pool_tx {
                 return Some(tx.clone());
             }
-            let (tx, rx) = mpsc::sync_channel::<ScanBatch>(SCAN_CHANNEL_CAPACITY);
+            let (tx, rx) = mpsc::sync_channel::<ScanBatch<'_>>(SCAN_CHANNEL_CAPACITY);
             let rx = Arc::new(Mutex::new(rx));
             let mut spawned = 0usize;
             for _ in 0..workers {
                 let rx = rx.clone();
                 let out = &worker_results;
-                let progress = &progress;
                 let res = std::thread::Builder::new().spawn_scoped(scope, move || {
                     let mut scratch = FileScratch::default();
                     let mut rel_buf = String::new();
@@ -745,11 +757,7 @@ fn scan_with_limit(
                             let Ok(guard) = rx.lock() else { break };
                             guard.recv().ok()
                         };
-                        let Some(batch) = batch else { break };
-                        let mut guard = BatchGuard {
-                            progress,
-                            remaining: batch.names.len(),
-                        };
+                        let Some(mut batch) = batch else { break };
                         let dir_cover = batch.dir.cover.as_deref();
                         for name in &batch.names {
                             if let Some(track) = scan_entry(
@@ -762,7 +770,7 @@ fn scan_with_limit(
                                 &mut scratch,
                             ) {
                                 local.push(track);
-                                guard.remaining -= 1;
+                                batch.guard.remaining -= 1;
                             }
                         }
                     }
@@ -897,19 +905,12 @@ fn scan_with_limit(
                 if chunk.is_empty() {
                     break;
                 }
-                if let Ok(mut state) = progress.0.lock() {
-                    state.pending_batches += 1;
-                }
-                if let Err(mpsc::SendError(batch)) = tx.send(ScanBatch {
+                let guard = BatchGuard::new(&progress, chunk.len());
+                if let Err(mpsc::SendError(mut batch)) = tx.send(ScanBatch {
                     dir: shared.clone(),
                     names: chunk,
+                    guard,
                 }) {
-                    if let Ok(mut state) = progress.0.lock() {
-                        state.pending_batches = state.pending_batches.saturating_sub(1);
-                        if state.pending_batches == 0 {
-                            progress.1.notify_all();
-                        }
-                    }
                     let cover = batch.dir.cover.as_deref();
                     for name in &batch.names {
                         if let Some(track) = scan_entry(
@@ -922,8 +923,7 @@ fn scan_with_limit(
                             &mut inline_scratch,
                         ) {
                             tracks.push(track);
-                        } else {
-                            scheduled = scheduled.saturating_sub(1);
+                            batch.guard.remaining -= 1;
                         }
                     }
                 }
@@ -1241,6 +1241,9 @@ impl Library {
 
     /// Up to `limit` distinct listed artists ordered by `recent_albums`.
     pub fn recent_artists(&self, recent_albums: &[usize], limit: usize) -> Vec<usize> {
+        if limit == 0 {
+            return Vec::new();
+        }
         let mut seen = Vec::with_capacity(limit.min(self.artists.len()));
         'outer: for &ai in recent_albums {
             let album = &self.albums[ai];
@@ -2032,12 +2035,60 @@ mod tests {
         assert!(r_wrong.tracks.is_empty());
         // Home recent_artists visits both artists from the colliding album.
         let recent = lib.recently_added_albums();
+        assert!(lib.recent_artists(&recent, 0).is_empty());
         let artists: Vec<&str> = lib
             .recent_artists(&recent, 12)
             .into_iter()
             .map(|i| lib.artists[i].name.as_str())
             .collect();
         assert_eq!(artists, vec!["Alpha", "Alpha\u{1f}Beta"]);
+        // Ordinary non-colliding album also honours limit == 0.
+        let plain = Library::new(vec![mk("c/1.mp3", "Plain", "Solo", "Album", 300)]);
+        assert!(
+            plain
+                .recent_artists(&plain.recently_added_albums(), 0)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn queued_batch_guards_settle_when_worker_unwinds() {
+        let progress = (
+            Mutex::new(PoolProgress {
+                pending_batches: 0,
+                failed: 0,
+            }),
+            Condvar::new(),
+        );
+        let (tx, rx) = mpsc::sync_channel::<BatchGuard<'_>>(SCAN_CHANNEL_CAPACITY);
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (panic_tx, panic_rx) = mpsc::channel::<()>();
+
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let _first = rx.recv().unwrap();
+                    started_tx.send(()).unwrap();
+                    panic_rx.recv().unwrap();
+                    panic!("simulated worker unwind with queued batch");
+                });
+                tx.send(BatchGuard::new(&progress, 2)).unwrap();
+                started_rx.recv().unwrap();
+                tx.send(BatchGuard::new(&progress, 3)).unwrap();
+                panic_tx.send(()).unwrap();
+                // Keep `tx` alive while waiting, matching `drain_and_reclaim`
+                // during `walk`: dropping `rx` on worker unwind must settle
+                // both the active and queued batch guards.
+                let (lock, cvar) = &progress;
+                let mut state = lock.lock().unwrap();
+                while state.pending_batches > 0 {
+                    state = cvar.wait(state).unwrap();
+                }
+                assert_eq!(state.failed, 5);
+                drop(tx);
+            });
+        }));
+        assert!(res.is_err());
     }
 
     #[test]
