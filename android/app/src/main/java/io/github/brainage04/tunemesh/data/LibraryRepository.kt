@@ -45,16 +45,12 @@ data class LibraryState(
     val index: LibraryIndex = LibraryIndex.EMPTY,
     val playlists: List<Playlist> = emptyList(),
     val liked: Set<String> = emptySet(),
-    /** Entries of the playlist screen that is open (see [LibraryRepository.openPlaylist]); only that one is held. */
     val openPlaylist: PlaylistContents? = null,
     val downloads: DownloadList = DownloadList.EMPTY,
-    /** From `.tunemesh/worker.json`, re-evaluated on every downloads refresh. */
     val downloader: Downloader = Downloader.None,
-    /** Why the last downloads refresh failed, shown on the Downloads tab; null after one that worked. */
     val downloadsError: String? = null,
     val error: String? = null,
 ) {
-    /** Liked Songs always exists for the UI, even before its file is first written. */
     fun playlist(name: String): Playlist? =
         playlists.firstOrNull { it.name == name } ?: if (name == LibraryFormat.LIKED_SONGS) Playlist(name, 0, emptyList(), 0) else null
 
@@ -65,7 +61,6 @@ data class LibraryState(
 class LibraryRepository(
     private val settings: AppSettings,
     private val scanner: LibraryScanner,
-    /** App-private directory of the playlist bases (contract: "Playlist conflict copies"), one subdirectory per library. */
     private val playlistBases: File,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -82,10 +77,8 @@ class LibraryRepository(
     private var pendingRefresh: Job? = null
     private val refreshGate = RefreshGate(scanMutex)
     private val openSlot = OpenPlaylistSlot()
-    /** `lastModified` and length of the files behind [LibraryState.liked] and [LibraryState.openPlaylist]. */
     private var likedStamp: Pair<Long, Long>? = null
     private var openStamp: Pair<Long, Long>? = null
-    /** Conflict copies already logged as stuck (see [PlaylistStore.mergeConflicts]), so each is logged once per process. */
     private val stuckCopies: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     val root: File
@@ -95,7 +88,6 @@ class LibraryRepository(
     private var storeFor: Pair<File, LibraryIndex>? = null
     private var store: PlaylistStore? = null
 
-    /** One store per root and index, so [summaries] can tell that its track lookup did not change. */
     private val playlistStore: PlaylistStore
         @Synchronized
         get() {
@@ -119,10 +111,6 @@ class LibraryRepository(
 
     fun hasAccess(): Boolean = Environment.isExternalStorageManager()
 
-    /**
-     * The track at the library-relative [path], or null when [path] does not name an audio file inside the library (absolute, `..` or
-     * symlinks out of it, not audio, missing). Paths the index does not know yet (before the first scan) get path-derived metadata.
-     */
     fun track(path: String): Track? {
         val root = root
         val resolved = LibraryUris.resolvePath(path, root) ?: return null
@@ -134,7 +122,6 @@ class LibraryRepository(
         return Track.fromTags(resolved, RawTags(), file.length(), file.lastModified())
     }
 
-    /** Shows cached tags immediately, then rescans. */
     fun start() {
         scope.launch {
             val cached = scanner.cachedTracks(root)
@@ -145,7 +132,6 @@ class LibraryRepository(
         }
     }
 
-    /** Called while an activity is visible: observes the tree and polls as a safety net. */
     fun setForeground(foreground: Boolean) {
         foregroundJob?.cancel()
         this.foreground = foreground
@@ -168,10 +154,6 @@ class LibraryRepository(
         scope.launch { refresh() }
     }
 
-    /**
-     * Rescans the library, playlists and downloads. Requests made while one refresh waits to start are merged into it (start-up, the
-     * activity coming to the foreground and file events otherwise queue one full rescan each).
-     */
     suspend fun refresh() {
         refreshGate.run(::refreshLocked)
     }
@@ -187,13 +169,11 @@ class LibraryRepository(
         try {
             ensureRoot(root)
             val result = scanner.scan(root)
-            // An unchanged library keeps its index: a new one would make every screen showing it recompose (and an open
-            // playlist look its entries up again) after each periodic rescan.
+            // Keep the existing index reference when unchanged so Compose screens do not recompose on periodic rescans.
             val current = _state.value.index
             val index = if (result.tracks == current.tracks) current else LibraryIndex(result.tracks)
             _state.update { it.copy(index = index, loaded = true, error = null) }
             reloadPlaylists()
-            // Conflict copies are merged with the playlist changes, one at a time; listing their names costs nothing.
             if (playlistStore.hasConflictCopies()) {
                 mutate {
                     playlistStore.mergeConflicts { copy ->
@@ -214,8 +194,6 @@ class LibraryRepository(
 
     private fun ensureRoot(root: File) {
         if (!root.isDirectory && !root.mkdirs()) throw IOException("Cannot create $root")
-        // Syncthing must never sync TuneMesh's temporary files. A .stignore that cannot be updated (a symlink,
-        // say) is left alone, as on the desktop, and does not stop the library from loading.
         try {
             Stignore.ensure(root)
         } catch (error: IOException) {
@@ -223,12 +201,6 @@ class LibraryRepository(
         }
     }
 
-    /**
-     * Re-reads the playlist summaries, and Liked Songs and the open playlist when their files changed. [changed] are the playlists this app
-     * just changed: they are read again even when their modification time and length look the same (a change within the clock's
-     * resolution); null means any playlist may have changed. Unchanged files are not read again, so a like reads Liked Songs only and a
-     * large playlist is never held twice.
-     */
     private fun reloadPlaylists(changed: Set<String>? = emptySet()) {
         if (changed == null) summaries.clear() else summaries.forget(changed.map { it + LibraryFormat.PLAYLIST_EXTENSION })
         val store = playlistStore
@@ -266,7 +238,6 @@ class LibraryRepository(
         val store = playlistStore
         val stamp = stamp(store.file(name))
         if (!force && stamp == openStamp && _state.value.openPlaylist?.name == name) return
-        // The old entries stay on screen while the new ones load (both are bounded by Limits.MAX_PLAYLIST_ENTRIES).
         val contents =
             try {
                 store.contents(name)
@@ -274,20 +245,17 @@ class LibraryRepository(
                 Log.w(TAG, "Cannot read playlist $name", error)
                 null
             }
-        // Dropped when the screen closed or another playlist opened meanwhile.
         openSlot.ifCurrent(ticket) {
             openStamp = stamp
             _state.update { it.copy(openPlaylist = contents) }
         }
     }
 
-    /** Loads the entries of playlist [name] for its screen; one playlist is open at a time. */
     fun openPlaylist(name: String) {
         if (!openSlot.open(name) && _state.value.openPlaylist?.name == name) return
         scope.launch { scanMutex.withLock { reloadOpenPlaylist(force = true) } }
     }
 
-    /** Releases the entries of [name] when its screen goes away. */
     fun closePlaylist(name: String) {
         openSlot.close(name) {
             openStamp = null
@@ -295,10 +263,6 @@ class LibraryRepository(
         }
     }
 
-    /**
-     * Reads the Downloads list and `worker.json`. A failure is shown on the Downloads tab instead of ending the app; running out of memory
-     * also drops the list held so far (the reads are bounded, so that takes a much smaller heap than the limits plan for).
-     */
     @Suppress("TooGenericExceptionCaught") // anything a synced file makes the reader throw is reported, never fatal
     private fun reloadDownloads() {
         try {
@@ -371,16 +335,8 @@ class LibraryRepository(
         start()
     }
 
-    /**
-     * Playlist changes run one at a time, in the order they were asked for, so each one reads the file the one before it wrote (two quick
-     * taps would otherwise both read the old file and the later write drop the other).
-     */
     private val mutations = Dispatchers.IO.limitedParallelism(1)
 
-    /**
-     * Runs [action], which returns the playlists it changed; then only those are read again. A failed change reloads everything (the
-     * optimistic like is undone that way).
-     */
     @Suppress("TooGenericExceptionCaught") // any failed change is reported instead of ending the app; action does not suspend
     private fun mutate(action: () -> Set<String>) {
         scope.launch(mutations) {
@@ -446,7 +402,6 @@ class LibraryRepository(
         }
     }
 
-    /** Queues one request per line of [text]; see [DownloadStore.submitAll]. */
     fun submitDownloads(text: String, playlist: String?, saveAsPlaylists: Boolean, onDone: (Result<Int>) -> Unit = {}) {
         scope.launch {
             val result = runCatching {
@@ -474,7 +429,6 @@ class LibraryRepository(
 
         private const val LIBRARY_KEY_BYTES = 8
 
-        /** The bases subdirectory of the library at [root]: the start of the SHA-256 of its path. */
         fun libraryKey(root: File): String =
             PlaylistBases.sha256(root.absolutePath.toByteArray(Charsets.UTF_8)).take(LIBRARY_KEY_BYTES).joinToString("") {
                 "%02x".format(Locale.ROOT, it)

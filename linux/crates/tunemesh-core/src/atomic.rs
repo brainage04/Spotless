@@ -1,23 +1,13 @@
-//! Atomic file replacement: write `.~tunemesh-<random>.tmp` next to the
-//! target, then rename it over the target.
-//!
-//! This follows symlinks and is meant for per-device files outside the
-//! library (settings, caches). Files below the library root are written
-//! through `fsx::Dir`, which refuses symlinks.
-
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// Prefix of every temporary file TuneMesh writes (ignored by `.stignore`).
 pub const TMP_PREFIX: &str = ".~tunemesh-";
 
-/// A fresh temporary path in `dir`.
 pub fn temp_path_in(dir: &Path) -> PathBuf {
     dir.join(format!("{TMP_PREFIX}{:08x}.tmp", fastrand::u32(..)))
 }
 
-/// Atomically replaces `target` with `contents`, creating parent directories.
 pub fn write(target: &Path, contents: &[u8]) -> io::Result<()> {
     let dir = target
         .parent()

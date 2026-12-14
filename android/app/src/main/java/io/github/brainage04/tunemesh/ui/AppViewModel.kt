@@ -43,7 +43,6 @@ sealed interface DialogRequest {
     data class DeleteTrack(val track: Track) : DialogRequest
 }
 
-/** Navigation, overlays and the actions every track row offers. Survives configuration changes. */
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as TuneMeshApp
     val repository = app.repository
@@ -60,7 +59,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var playingFrom by mutableStateOf(app.getSharedPreferences("playback", 0).getString(KEY_CONTEXT, "").orEmpty())
         private set
 
-    /** The onboarding's Syncthing step: shown once after All files access is granted, reopened from Settings. */
     var syncthingSetupOpen by mutableStateOf(!app.settings.syncthingSetupSeen)
         private set
 
@@ -90,7 +88,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (stack.last() != screen) stack.add(screen)
     }
 
-    /** Handles system back; false when there is nothing left to close. */
     fun back(): Boolean {
         when {
             queueOpen -> queueOpen = false
@@ -111,7 +108,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         player.play(root, tracks, index, shuffle)
     }
 
-    /** Header Play button: resumes/pauses the context if it is already loaded, else starts it. */
     fun playOrToggle(context: String, tracks: List<Track>) {
         if (playingFrom == context && player.ui.value.current != null) player.togglePlay() else play(context, tracks, 0, shuffle = false)
     }

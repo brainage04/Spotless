@@ -1,6 +1,3 @@
-//! Cover art thumbnails: decoded and scaled on worker threads, kept in a
-//! small byte-bounded cache of GPU-uploadable textures.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -11,17 +8,13 @@ use gtk::{gdk, glib, prelude::*};
 use tunemesh_core::fsx::Dir;
 use tunemesh_core::{CoverSource, Library, Track, limits};
 
-/// Upper bound for cached thumbnail pixels.
 const CACHE_BYTES: usize = 24 * 1024 * 1024;
 const WORKERS: usize = 2;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Source {
-    /// Picture embedded in this root-relative audio file.
     Embedded(String),
-    /// Root-relative image file.
     File(String),
-    /// Generated placeholder seeded by a name.
     Placeholder(String),
 }
 
@@ -36,7 +29,6 @@ impl Source {
         }
     }
 
-    /// The album's first track with a cover, else a placeholder.
     pub fn for_album(lib: &Library, album: usize) -> Self {
         let a = &lib.albums[album];
         a.tracks
@@ -104,7 +96,6 @@ fn hsv(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
-/// A gradient square with a stylised record, coloured by `seed`.
 fn placeholder(seed: &str, size: u32) -> Vec<u8> {
     let h = hash_of(seed);
     let hue = (h % 360) as f32 / 360.0;
@@ -138,9 +129,6 @@ fn placeholder(seed: &str, size: u32) -> Vec<u8> {
     out
 }
 
-/// The picture embedded in, or stored as, a root-relative file. Files are
-/// opened below `root` without following symlinks, so a synced symlink
-/// cannot show a file from outside the library.
 fn read_cover(root: &Path, source: &Source) -> Option<Vec<u8>> {
     let dir = Dir::open(root).ok()?;
     match source {
@@ -158,10 +146,6 @@ fn decode(job: &Job) -> Vec<u8> {
         Source::Placeholder(seed) => return placeholder(seed, job.size),
         source => read_cover(&job.root, source),
     };
-    // A synced picture is untrusted input: a decoder panic leaves this
-    // cover as a placeholder instead of ending the cover thread.
-    // Pictures over the cover limits (bytes, or pixels per side as the
-    // header states) are never decoded: the placeholder is drawn instead.
     let image = bytes.filter(|b| limits::cover_ok(b)).and_then(|b| {
         tunemesh_core::library::guarded("a cover picture", || image::load_from_memory(&b).ok())
             .flatten()
@@ -231,7 +215,6 @@ impl Covers {
         self.cache_bytes.set(0);
     }
 
-    /// Drops cached thumbnails of files that changed on disk.
     pub fn invalidate(&self) {
         self.cache
             .borrow_mut()
@@ -284,7 +267,6 @@ impl Covers {
         }
     }
 
-    /// Calls `cb` with the cover at `size` pixels, immediately when cached.
     pub fn load(&self, source: Source, size: u32, cb: impl FnOnce(&gdk::Texture) + 'static) {
         let key = (source, size);
         if let Some((tex, used)) = self.cache.borrow_mut().get_mut(&key) {
@@ -307,8 +289,6 @@ impl Covers {
         }
     }
 
-    /// Sets `picture`'s paintable to the cover once loaded (if the image
-    /// still shows the same source by then).
     pub fn apply(&self, picture: &gtk::Image, source: Source, size: u32) {
         let tag = format!("{source:?}");
         // SAFETY: the stored value is only ever read back as a String.
@@ -330,9 +310,6 @@ impl Covers {
     }
 }
 
-/// Writes the cover of `track` to a cache file for MPRIS `mpris:artUrl`.
-/// The copy is read safely (see `read_cover`); the desktop shell then reads
-/// the cache file, never a path inside the library.
 pub fn art_file(root: &Path, track: &Track) -> Option<PathBuf> {
     let source = Source::for_track(track);
     match &source {
@@ -348,7 +325,6 @@ pub fn art_file(root: &Path, track: &Track) -> Option<PathBuf> {
             ));
             if !file.exists() {
                 let bytes = read_cover(root, &source)?;
-                // Only the current track's art is needed; drop older files.
                 if let Ok(entries) = std::fs::read_dir(&dir) {
                     for e in entries.flatten() {
                         let _ = std::fs::remove_file(e.path());

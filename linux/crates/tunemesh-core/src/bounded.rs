@@ -1,14 +1,3 @@
-//! Types for what readers keep of a synced file (contract: "Limits").
-//!
-//! Every field of a synced JSON file is read into one of these, which cut
-//! while deserializing, so a reader keeps a bounded projection and never the
-//! parsed file: `Bounded<N>` (text of at most `N` bytes), `BoundedVec<T, N>`
-//! (at most `N` items), `TextList<ITEM, N>` (at most `N` texts in one
-//! buffer) and `Count<N>` (only the number of items). Structs read from
-//! synced files are declared with `bounded_struct!`, which fails to compile
-//! when a field's type is not one of these (or a plain number, flag or
-//! `Option` of one): a new field cannot skip its limit.
-
 use std::borrow::Borrow;
 use std::fmt;
 use std::marker::PhantomData;
@@ -19,7 +8,6 @@ use serde::ser::{Serialize, SerializeSeq, Serializer};
 
 use crate::limits;
 
-/// A type whose deserialized value keeps a bounded amount of memory.
 pub trait Limited {}
 
 impl Limited for bool {}
@@ -28,18 +16,13 @@ impl Limited for u64 {}
 impl Limited for f64 {}
 impl<T: Limited> Limited for Option<T> {}
 
-/// Compile-time check used by `bounded_struct!`.
 pub const fn assert_limited<T: Limited>() {}
 
-/// Declares a struct read from a synced file. Every field's type must be
-/// `Limited`, checked at compile time:
-///
 /// ```
 /// tunemesh_core::bounded_struct! {
 ///     struct Ok { name: tunemesh_core::bounded::Bounded<64>, n: u32 }
 /// }
 /// ```
-///
 /// ```compile_fail
 /// tunemesh_core::bounded_struct! {
 ///     struct Unbounded { name: String }
@@ -62,9 +45,6 @@ macro_rules! bounded_struct {
     };
 }
 
-/// Text of at most `N` bytes, cut at a character boundary when created or
-/// deserialized. Remembers whether it was cut (`was_cut`), so a reader can
-/// tell a too-long value without keeping it.
 #[derive(Clone, Default)]
 pub struct Bounded<const N: usize> {
     text: Box<str>,
@@ -74,7 +54,6 @@ pub struct Bounded<const N: usize> {
 impl<const N: usize> Limited for Bounded<N> {}
 
 impl<const N: usize> Bounded<N> {
-    /// `s` cut to `N` bytes.
     pub fn new(s: &str) -> Self {
         let kept = limits::cut(s, N);
         Self {
@@ -83,7 +62,6 @@ impl<const N: usize> Bounded<N> {
         }
     }
 
-    /// `s` cut to `N` bytes, reusing its buffer when it fits.
     pub fn from_string(mut s: String) -> Self {
         let cut = s.len() > N;
         if cut {
@@ -99,7 +77,6 @@ impl<const N: usize> Bounded<N> {
         &self.text
     }
 
-    /// Whether the original text was longer than `N` bytes.
     pub fn was_cut(&self) -> bool {
         self.cut
     }
@@ -148,7 +125,6 @@ impl<const N: usize> fmt::Display for Bounded<N> {
     }
 }
 
-/// Equal when the kept text is equal (whether it was cut does not count).
 impl<const N: usize, const M: usize> PartialEq<Bounded<M>> for Bounded<N> {
     fn eq(&self, other: &Bounded<M>) -> bool {
         self.text == other.text
@@ -193,8 +169,6 @@ impl<'de, const N: usize> Deserialize<'de> for Bounded<N> {
                 Ok(Bounded::new(s))
             }
             fn visit_string<E: de::Error>(self, s: String) -> Result<Self::Value, E> {
-                // A string the parser built (it had escapes): copy only the
-                // kept part, so its full buffer is not kept.
                 Ok(Bounded::new(&s))
             }
         }
@@ -202,8 +176,6 @@ impl<'de, const N: usize> Deserialize<'de> for Bounded<N> {
     }
 }
 
-/// At most `N` items; more in the file are skipped without being kept, but
-/// counted (`total`).
 #[derive(Clone)]
 pub struct BoundedVec<T, const N: usize> {
     items: Vec<T>,
@@ -226,8 +198,6 @@ impl<T, const N: usize> BoundedVec<T, N> {
         Self::default()
     }
 
-    /// Adds `item` if fewer than `N` are kept; returns whether it was kept.
-    /// Counted in `total` either way.
     pub fn push(&mut self, item: T) -> bool {
         self.total = self.total.saturating_add(1);
         if self.items.len() < N {
@@ -238,14 +208,12 @@ impl<T, const N: usize> BoundedVec<T, N> {
         }
     }
 
-    /// Removes the last kept item (and its count).
     pub fn pop(&mut self) -> Option<T> {
         let item = self.items.pop()?;
         self.total -= 1;
         Some(item)
     }
 
-    /// Items the file had, kept or not.
     pub fn total(&self) -> usize {
         self.total
     }
@@ -285,7 +253,6 @@ impl<T: fmt::Debug, const N: usize> fmt::Debug for BoundedVec<T, N> {
     }
 }
 
-/// Equal when the kept items are equal.
 impl<T: PartialEq, const N: usize> PartialEq for BoundedVec<T, N> {
     fn eq(&self, other: &Self) -> bool {
         self.items == other.items
@@ -329,9 +296,6 @@ impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for BoundedVec<T
     }
 }
 
-/// At most `N` texts of at most `ITEM` bytes each, in one buffer (4 bytes
-/// per text besides the text itself), so a list of many short paths costs
-/// little more than its file. More texts are skipped and counted (`total`).
 #[derive(Clone, Default)]
 pub struct TextList<const ITEM: usize, const N: usize> {
     text: String,
@@ -346,10 +310,7 @@ impl<const ITEM: usize, const N: usize> TextList<ITEM, N> {
         Self::default()
     }
 
-    /// Adds `s`, cut to `ITEM` bytes, if fewer than `N` are kept; returns
-    /// whether it was kept. Counted in `total` either way.
     pub fn push(&mut self, s: &str) -> bool {
-        // Offsets are u32.
         const { assert!(ITEM.saturating_mul(N) <= u32::MAX as usize) };
         self.total = self.total.saturating_add(1);
         if self.ends.len() >= N {
@@ -360,7 +321,6 @@ impl<const ITEM: usize, const N: usize> TextList<ITEM, N> {
         true
     }
 
-    /// Removes the last kept text (and its count).
     pub fn pop(&mut self) -> Option<String> {
         self.ends.pop()?;
         self.total -= 1;
@@ -376,7 +336,6 @@ impl<const ITEM: usize, const N: usize> TextList<ITEM, N> {
         self.ends.is_empty()
     }
 
-    /// Texts the file had, kept or not.
     pub fn total(&self) -> usize {
         self.total
     }
@@ -414,7 +373,6 @@ impl<const ITEM: usize, const N: usize> fmt::Debug for TextList<ITEM, N> {
     }
 }
 
-/// Equal when the kept texts are equal.
 impl<const ITEM: usize, const N: usize> PartialEq for TextList<ITEM, N> {
     fn eq(&self, other: &Self) -> bool {
         self.ends == other.ends && self.text == other.text
@@ -431,8 +389,6 @@ impl<const ITEM: usize, const N: usize> Serialize for TextList<ITEM, N> {
     }
 }
 
-/// One element of a `TextList` while deserializing: appended straight to
-/// the list's buffer, never kept on its own.
 struct Append<'l, const ITEM: usize, const N: usize>(&'l mut TextList<ITEM, N>);
 
 impl<'de, const ITEM: usize, const N: usize> de::DeserializeSeed<'de> for Append<'_, ITEM, N> {
@@ -479,8 +435,6 @@ impl<'de, const ITEM: usize, const N: usize> Deserialize<'de> for TextList<ITEM,
     }
 }
 
-/// Only the number of items of a list (at most `N`); the items are skipped
-/// without being kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Count<const N: usize>(usize);
 

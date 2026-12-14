@@ -1,15 +1,3 @@
-//! Finding, and when needed downloading, the programs the worker runs.
-//!
-//! - yt-dlp: `--yt-dlp`, else `$TUNEMESH_YTDLP`, else a managed copy at
-//!   `$XDG_DATA_HOME/tunemesh/yt-dlp/yt-dlp`: the official standalone release
-//!   binary for this CPU, verified against the release's `SHA2-256SUMS`,
-//!   checked for updates at most once a day and replaced atomically.
-//! - deno (yt-dlp's JavaScript runtime for YouTube): `$TUNEMESH_DENO`, else
-//!   `deno` on `PATH`, else a managed copy at
-//!   `$XDG_DATA_HOME/tunemesh/deno/deno` from the official release zip,
-//!   verified against its `.sha256sum`, checked at most once a week.
-//! - ffmpeg and ffprobe: `$TUNEMESH_FFMPEG_DIR`, else `PATH`.
-
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -25,17 +13,13 @@ use crate::log;
 
 const YTDLP_REFRESH: Duration = Duration::from_secs(24 * 3600);
 const DENO_REFRESH: Duration = Duration::from_secs(7 * 24 * 3600);
-/// After a failed download with no usable copy, wait this long before trying again.
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(10 * 60);
 const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 
-/// What a job needs to run yt-dlp.
 #[derive(Debug, Clone)]
 pub struct Resolved {
     pub yt_dlp: PathBuf,
-    /// `None`: no JavaScript runtime; YouTube may fail or offer fewer formats.
     pub deno: Option<PathBuf>,
-    /// The real programs; yt-dlp reaches them through `ffshim`.
     pub ffmpeg: PathBuf,
     pub ffprobe: PathBuf,
 }
@@ -45,7 +29,6 @@ pub struct Tools {
     deno: Option<PathBuf>,
     ffmpeg_dir: Option<PathBuf>,
     data_dir: PathBuf,
-    /// Last update check per managed tool in this process.
     checked: HashMap<&'static str, Instant>,
 }
 
@@ -55,7 +38,6 @@ fn env_path(var: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The first `name` on `PATH` that is an executable file.
 pub fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
@@ -73,7 +55,6 @@ fn is_musl() -> bool {
         .any(|p| Path::new(p).exists())
 }
 
-/// The yt-dlp release asset for this machine.
 fn ytdlp_asset() -> Option<&'static str> {
     match (std::env::consts::ARCH, is_musl()) {
         ("x86_64", false) => Some("yt-dlp_linux"),
@@ -92,7 +73,6 @@ fn deno_asset() -> Option<&'static str> {
     }
 }
 
-/// The tag a GitHub `releases/latest` URL redirects to.
 fn latest_tag(http: &Http, repo: &str) -> Result<String, String> {
     let location = http.redirect_location(&format!("https://github.com/{repo}/releases/latest"))?;
     let tag = location
@@ -111,7 +91,6 @@ fn latest_tag(http: &Http, repo: &str) -> Result<String, String> {
     Ok(tag.to_owned())
 }
 
-/// The checksum for `asset` in a `sha256sum`-style listing.
 fn checksum_for(listing: &str, asset: &str) -> Option<String> {
     listing.lines().find_map(|l| {
         let mut parts = l.split_whitespace();
@@ -123,7 +102,6 @@ fn checksum_for(listing: &str, asset: &str) -> Option<String> {
     })
 }
 
-/// A writer that hashes what passes through it.
 struct Hashing<W> {
     inner: W,
     hash: Sha256,
@@ -144,7 +122,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A temporary file in `dir` that is removed unless kept.
 struct Temp {
     path: PathBuf,
     keep: bool,
@@ -166,7 +143,6 @@ impl Drop for Temp {
     }
 }
 
-/// Downloads `url` into a temporary file in `dir`, checking its SHA-256.
 fn fetch_verified(http: &Http, url: &str, sha256: &str, dir: &Path) -> Result<Temp, String> {
     let (temp, file) = Temp::new(dir).map_err(|e| e.to_string())?;
     let mut w = Hashing {
@@ -184,7 +160,6 @@ fn fetch_verified(http: &Http, url: &str, sha256: &str, dir: &Path) -> Result<Te
     Ok(temp)
 }
 
-/// Makes `temp` executable and renames it to `dir/name`, recording `version`.
 fn install(temp: &mut Temp, dir: &Path, name: &str, version: &str) -> Result<PathBuf, String> {
     fs::set_permissions(&temp.path, fs::Permissions::from_mode(0o755))
         .map_err(|e| e.to_string())?;
@@ -211,7 +186,6 @@ fn checked_recently(dir: &Path, every: Duration) -> bool {
         })
 }
 
-/// Reads the one file called `name` out of a zip archive (stored or deflated).
 fn unzip_entry(zip: &[u8], name: &str, out: &mut impl Write, limit: u64) -> Result<(), String> {
     let u16_at = |o: usize| {
         zip.get(o..o + 2)
@@ -276,13 +250,10 @@ impl Tools {
         }
     }
 
-    /// Whether `tool` was checked in this process within `every`, or a
-    /// failed attempt is too recent to retry.
     fn skip_check(&self, tool: &'static str, every: Duration) -> bool {
         self.checked.get(tool).is_some_and(|t| t.elapsed() < every)
     }
 
-    /// The real ffmpeg and ffprobe: `$TUNEMESH_FFMPEG_DIR`, else `PATH`.
     pub fn ffmpeg(&self) -> Result<(PathBuf, PathBuf), String> {
         Ok(match &self.ffmpeg_dir {
             Some(dir) => {
@@ -303,7 +274,6 @@ impl Tools {
         })
     }
 
-    /// Finds or downloads everything; the error explains what is missing.
     pub fn resolve(&mut self, http: &Http) -> Result<Resolved, String> {
         let (ffmpeg, ffprobe) = self.ffmpeg()?;
         let yt_dlp = match &self.yt_dlp {

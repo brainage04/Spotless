@@ -22,9 +22,6 @@ import kotlinx.serialization.json.Json
 
 class ScanResult(val tracks: List<Track>, val directories: List<File>)
 
-/**
- * Walks the library and reads tags for new or changed files only. Tags are cached in app storage keyed by path, size and modification time.
- */
 class LibraryScanner(private val cacheFile: File) {
     private val json = Json { ignoreUnknownKeys = true }
     private var cacheRoot: String? = null
@@ -33,7 +30,6 @@ class LibraryScanner(private val cacheFile: File) {
     @Synchronized
     fun cachedTracks(root: File): List<Track> {
         load(root)
-        // Filtered like a scan, so a cache from an older version with laxer rules shows nothing a scan would drop.
         return cache.filterKeys(LibraryFormat::isAudioPath).map { (path, entry) ->
             Track.fromTags(path, entry.tags, entry.size, entry.modifiedMs)
         }
@@ -46,10 +42,8 @@ class LibraryScanner(private val cacheFile: File) {
         val found = HashMap<String, Pair<Long, Long>>()
         val directories = mutableListOf<File>()
         if (root.isDirectory) {
-            // Entries seen so far in each open directory, innermost last (Limits.MAX_FOLDER_ENTRIES).
             val seen = ArrayDeque<IntArray>()
 
-            /** Counts one entry of the current directory; false once the rest of it must be skipped. */
             fun count(): Boolean {
                 val counter = seen.lastOrNull() ?: return true
                 return ++counter[0] <= Limits.MAX_FOLDER_ENTRIES
@@ -118,18 +112,14 @@ class LibraryScanner(private val cacheFile: File) {
         try {
             val file = json.decodeFromString<TagCacheFile>(cacheFile.readText())
             if (file.root == rootPath) cache.putAll(file.entries)
-        } catch (_: Exception) {
-            // No cache yet, or an unreadable one: the scan reads every file's tags again.
-        }
+        } catch (_: Exception) {}
     }
 
     private fun save() {
         val root = cacheRoot ?: return
         try {
             AtomicFiles.write(cacheFile, json.encodeToString(TagCacheFile(root, cache)))
-        } catch (_: IOException) {
-            // The cache is an optimisation; the next scan rebuilds it.
-        }
+        } catch (_: IOException) {}
     }
 
     companion object {
@@ -137,7 +127,6 @@ class LibraryScanner(private val cacheFile: File) {
             MediaMetadataRetriever().use { retriever ->
                 try {
                     retriever.setDataSource(file.absolutePath)
-                    // A text item over Limits.MAX_TAG_ITEM_BYTES is not used; the others are cut to MAX_TAG_TEXT_BYTES.
                     fun text(key: Int) =
                         retriever
                             .extractMetadata(key)

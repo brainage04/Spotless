@@ -1,6 +1,3 @@
-//! `.tunemesh/worker.json`: which device downloads for the library
-//! (contract: "One downloader per library").
-
 use std::io;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -14,12 +11,9 @@ use crate::fsx::Dir;
 use crate::limits::{MAX_DEVICE_BYTES, MAX_TIMESTAMP_BYTES, MAX_WORKER_ID_BYTES};
 
 pub const FILE_NAME: &str = "worker.json";
-/// The active worker rewrites its heartbeat this often.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
-/// A heartbeat younger than this means that worker is active.
 pub const FRESH_FOR: Duration = Duration::from_secs(180);
 
-/// `machine`, `instance` and `workerVersion`.
 pub type WorkerId = Bounded<MAX_WORKER_ID_BYTES>;
 
 bounded_struct! {
@@ -27,30 +21,20 @@ bounded_struct! {
     #[serde(rename_all = "camelCase")]
     pub struct WorkerInfo {
         pub version: u32,
-        /// Device name of the downloading host, for display.
         pub device: Bounded<MAX_DEVICE_BYTES>,
-        /// Hashed id of the machine and its process-id namespace. Only a worker
-        /// with the same `machine` may treat this heartbeat as stale because
-        /// `pid` no longer exists; empty in files from older workers.
         #[serde(default)]
         pub machine: WorkerId,
-        /// Random per-process id, telling two workers on one device apart.
         #[serde(default)]
         pub instance: WorkerId,
-        /// Process id of that worker on `device`.
         #[serde(default)]
         pub pid: u32,
-        /// `tunemesh-worker --version` of that worker.
         #[serde(default)]
         pub worker_version: WorkerId,
-        /// RFC 3339 time of the last heartbeat.
         pub heartbeat_at: Bounded<MAX_TIMESTAMP_BYTES>,
     }
 }
 
 impl WorkerInfo {
-    /// Whether the heartbeat is within `FRESH_FOR` of now, in either
-    /// direction (clocks of different devices drift a little).
     pub fn is_fresh(&self) -> bool {
         self.is_fresh_at(SystemTime::now())
     }
@@ -70,7 +54,6 @@ fn open_dir(root: &Path, create: bool) -> io::Result<Dir> {
     Dir::open(root)?.sub(TUNEMESH_DIR, create)
 }
 
-/// The current `worker.json`, if present and valid.
 pub fn read(root: &Path) -> Option<WorkerInfo> {
     let bytes = open_dir(root, false)
         .ok()?
@@ -79,12 +62,10 @@ pub fn read(root: &Path) -> Option<WorkerInfo> {
     parse(&bytes)
 }
 
-/// A `worker.json` file's contents, if valid.
 pub fn parse(bytes: &[u8]) -> Option<WorkerInfo> {
     serde_json::from_slice(bytes).ok()
 }
 
-/// The device downloading for this library right now, if any.
 pub fn active(root: &Path) -> Option<WorkerInfo> {
     read(root).filter(WorkerInfo::is_fresh)
 }

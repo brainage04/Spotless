@@ -1,5 +1,3 @@
-//! The persistent bottom bar: current track, transport, seek, queue, volume.
-
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
 
@@ -37,13 +35,10 @@ pub struct NowPlaying {
 
 impl NowPlaying {
     pub fn new(app: &Rc<App>) -> Rc<Self> {
-        // The controls stay centred; the sides give up width first in a
-        // narrow window.
         let widget = gtk::CenterBox::builder()
             .css_classes(["tm-nowplaying"])
             .build();
 
-        // Left: track info.
         let left = gtk::Box::builder()
             .spacing(12)
             .width_request(150)
@@ -80,7 +75,6 @@ impl NowPlaying {
         left.append(&heart);
         widget.set_start_widget(Some(&left));
 
-        // Centre: transport and seek bar.
         let center = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .valign(gtk::Align::Center)
@@ -138,7 +132,6 @@ impl NowPlaying {
         clamp.set_hexpand(true);
         widget.set_center_widget(Some(&clamp));
 
-        // Right: queue and volume.
         let right = gtk::Box::builder()
             .spacing(8)
             .width_request(110)

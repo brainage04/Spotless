@@ -1,6 +1,5 @@
 package io.github.brainage04.tunemesh.library
 
-/** Albums, artists and search keys derived from a scan. Immutable; rebuilt after every scan. */
 class LibraryIndex(val tracks: List<Track>) {
     val byPath: Map<String, Track> = tracks.associateBy { it.path }
 
@@ -31,12 +30,8 @@ class LibraryIndex(val tracks: List<Track>) {
 
     val artistsByName: Map<String, Artist> = artists.associateBy { it.name }
 
-    // Worked out here, with the rest of the index (off the main thread), not by the screens that show them.
-
-    /** Albums, newest first. */
     val recentlyAdded: List<Album> = albums.sortedByDescending { it.addedMs }
 
-    /** The [HOME_ROW] artists with the newest albums, newest first. */
     val recentArtists: List<Artist> =
         artists
             .map { artist -> artist to artist.albums.maxOf { it.addedMs } }
@@ -74,7 +69,6 @@ class LibraryIndex(val tracks: List<Track>) {
     companion object {
         val EMPTY = LibraryIndex(emptyList())
 
-        /** Albums and artists in a row on Home. */
         const val HOME_ROW = 20
 
         val trackOrder: Comparator<Track> =

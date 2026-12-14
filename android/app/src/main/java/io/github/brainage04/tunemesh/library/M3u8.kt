@@ -4,37 +4,18 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 
-/**
- * A playlist file beyond what this device reads ([Limits.MAX_PLAYLIST_BYTES], [Limits.MAX_PLAYLIST_ENTRIES],
- * [Limits.MAX_PLAYLIST_LINE_BYTES]).
- */
 class PlaylistTooLargeException(val reason: String) : IOException(reason)
 
-/** Reads and writes `Playlists/<Name>.m3u8` files as described in the library contract. */
 object M3u8 {
     private const val HEADER = "#EXTM3U"
     private const val EXTINF = "#EXTINF:"
 
-    /**
-     * Parses playlist [text] into entries (with their `#EXTINF` lines). [root] is the absolute library root; it is only used to resolve
-     * absolute entries.
-     */
     fun parse(text: String, root: String): List<PlaylistEntry> {
         val entries = ArrayList<PlaylistEntry>()
         read(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)), root, keepExtinf = true) { entries += it }
         return entries
     }
 
-    /**
-     * Streams the entries of a playlist file to [onEntry], one line at a time, without holding the file in memory. Lines are read as
-     * tunemesh-core's `parse` reads them: a leading BOM goes, LF ends a line, trailing CRs go, blank lines (Unicode White_Space only) and
-     * `#` lines are skipped, and an entry line is resolved exactly as written. [canonical] may return an existing string equal to a
-     * resolved path (the library index's), so entries share it instead of holding a copy. `#EXTINF` lines are kept only with [keepExtinf]:
-     * a writer needs them for entries whose track is missing, a screen does not.
-     *
-     * Throws [PlaylistTooLargeException] past [maxBytes], [maxEntries] or [Limits.MAX_PLAYLIST_LINE_BYTES] (counted in bytes, without the
-     * line ending: LF and any CRs before it); nothing is truncated.
-     */
     fun read(
         input: InputStream,
         root: String,
@@ -73,7 +54,6 @@ object M3u8 {
             pendingExtinf = null
         }
 
-        /** Adds `buffer[from, to)` to the line. Past [Limits.MAX_PLAYLIST_LINE_BYTES] only CRs may follow (a CRLF ending), unstored. */
         fun append(from: Int, to: Int) {
             val keep = minOf(to - from, Limits.MAX_PLAYLIST_LINE_BYTES - lineLength)
             for (i in from + keep until to) {
@@ -107,11 +87,6 @@ object M3u8 {
         if (pending) endLine()
     }
 
-    /**
-     * Library-relative path for an entry line, or null when it points outside the library: tunemesh-core's `resolve`. The line is used as
-     * written (not trimmed). An absolute line must start with [root] and `/`; a relative one is relative to `Playlists/`. `""` and `.`
-     * components are skipped, `..` goes up and may not leave the root.
-     */
     fun resolve(line: String, root: String): String? {
         val rest: String
         val relative: Boolean
@@ -124,7 +99,6 @@ object M3u8 {
             rest = line
             relative = true
         }
-        // The common case without a temporary per component: `../<clean path>` (or a clean absolute path).
         if (relative && rest.startsWith("../") && isClean(rest, 3)) return rest.substring(3)
         if (!relative && isClean(rest, 0)) return rest
         val segments = ArrayList<String>()
@@ -140,7 +114,6 @@ object M3u8 {
         return segments.takeIf { it.isNotEmpty() }?.joinToString("/")
     }
 
-    /** Whether [value] from index [from] on is non-empty and none of its `/`-separated components is empty, `.` or `..`. */
     private fun isClean(value: String, from: Int): Boolean {
         if (from >= value.length) return false
         var start = from
@@ -155,10 +128,8 @@ object M3u8 {
         }
     }
 
-    /** Entry line for a library-relative path: relative to `Playlists/`, not URL-encoded. */
     fun entryLine(path: String): String = "../$path"
 
-    /** Whether a library-relative path can be a playlist entry: no component may contain a line break. */
     fun canWrite(path: String): Boolean = !LibraryFormat.hasLineBreak(path)
 
     fun entryFor(track: Track): PlaylistEntry = PlaylistEntry(path = track.path, raw = entryLine(track.path), extinf = extinf(track))
@@ -167,20 +138,11 @@ object M3u8 {
 
     private fun durationSeconds(track: Track): Long? = if (track.durationMs > 0) (track.durationMs + 500) / 1000 else null
 
-    /**
-     * [label] as written: line breaks replaced, cut to [Limits.MAX_LABEL_BYTES], Unicode White_Space trimmed (tunemesh-core's
-     * `clean_label`). Readers trim labels, so an untrimmed one (a file name ending in a space, say) would change on every rewrite.
-     */
     fun cleanLabel(label: String): String =
         LibraryFormat.trimWhiteSpace(
             Limits.cutUtf8(LibraryFormat.trimWhiteSpace(label.replace('\n', ' ').replace('\r', ' ')), Limits.MAX_LABEL_BYTES)
         )
 
-    /**
-     * An `#EXTINF` line as kept when read. A long one is kept as what a writer uses of it ([parseExtinf]): its duration, and its label
-     * trimmed, then cut to [Limits.MAX_LABEL_BYTES] (tunemesh-core's `parse_extinf`; cutting first would lose the bytes the leading white
-     * space took). So an entry keeps at most about 1 KiB of `#EXTINF`, whatever its line holds.
-     */
     private fun boundedExtinf(line: String): String {
         if (line.length <= Limits.MAX_LABEL_BYTES / 3 + EXTINF.length) return line
         val (duration, label) = parseExtinf(line)
@@ -189,10 +151,8 @@ object M3u8 {
 
     private val durationPattern = Regex("[+-]?[0-9]+")
 
-    /** Longest duration kept from an `#EXTINF` line (tunemesh-core stores it in 31 bits). */
     private const val MAX_DURATION = (1L shl 31) - 2
 
-    /** Duration and label of an `#EXTINF` line, as tunemesh-core's `parse_extinf` reads them. */
     private fun parseExtinf(line: String): Pair<Long?, String?> {
         val info = line.removePrefix(EXTINF)
         val duration =
@@ -205,16 +165,6 @@ object M3u8 {
         return duration to label
     }
 
-    /**
-     * Serialises [entries] as tunemesh-core's `serialize`: `#EXTINF` and entry line per entry, LF endings. A known track gets its own
-     * duration and `Artist - Title`; otherwise the duration and label read with the entry are kept, else the title from the file name;
-     * every label is cut to [Limits.MAX_LABEL_BYTES]. An entry inside the library is written as `../<path>`, one outside it as read. An
-     * entry with a line break (a lone CR read from an old file) is dropped: the line would turn into two.
-     *
-     * A playlist over the limits ([Limits.MAX_PLAYLIST_ENTRIES] entries, any line over [Limits.MAX_PLAYLIST_LINE_BYTES],
-     * [Limits.MAX_PLAYLIST_BYTES] in all) is not written: [PlaylistTooLargeException], so readers can always open what writers write. Every
-     * line is checked as it is serialised, before anything reaches the file.
-     */
     fun write(entries: List<PlaylistEntry>, lookup: (String) -> Track?): String {
         if (entries.size > Limits.MAX_PLAYLIST_ENTRIES) throw PlaylistTooLargeException("more than ${Limits.MAX_PLAYLIST_ENTRIES} entries")
         var bytes = 0L

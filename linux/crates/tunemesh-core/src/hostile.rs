@@ -1,12 +1,3 @@
-//! A "hostile" library: everything a device sharing the folder could write
-//! to make a reader slow or run out of memory, at or just past the
-//! contract's limits (`docs/library-format.md`, "Limits").
-//!
-//! Used by this crate's stress test and, through
-//! `examples/hostile_library.rs`, by the desktop app's GUI stress check.
-//! The Android instrumented test builds the same shape on the device.
-//! Audio files are minimal MP3s (an ID3v2.4 tag and two silent frames).
-
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
@@ -16,29 +7,18 @@ use crate::limits::{
     MAX_PLAYLIST_LINE_BYTES, MAX_PLAYLISTS, MAX_STIGNORE_BYTES,
 };
 
-/// What to generate.
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// Tracks in `Hostile Artist/One Album/` (track numbers shuffled).
     pub album_tracks: usize,
-    /// Audio files in total; the rest are albums of 10 under `Artist N/`.
     pub files: usize,
-    /// Status files just under 1 MiB (the read limit), every field past
-    /// its limit or as many tiny entries as fit, without request files.
     pub statuses: usize,
-    /// Request files (URLs the worker refuses), more than it considers.
     pub requests: usize,
-    /// Playlists with the maximum number of entries.
     pub big_playlists: usize,
-    /// One-entry playlists, more than are listed.
     pub small_playlists: usize,
-    /// Files over the limits: 1 MiB tags, 20 MB covers, oversized JSON,
-    /// `.stignore` and playlists, a 200-level folder chain.
     pub huge: bool,
 }
 
 impl Options {
-    /// The full stress library (about 1.2 GB on disk).
     pub fn full() -> Self {
         Self {
             album_tracks: 40_000,
@@ -51,7 +31,6 @@ impl Options {
         }
     }
 
-    /// A tenth of it, for unit tests (about 120 MB).
     pub fn small() -> Self {
         Self {
             album_tracks: 4_000,
@@ -65,7 +44,6 @@ impl Options {
     }
 }
 
-/// A syncsafe 28-bit integer (ID3v2.4 sizes).
 fn syncsafe(n: usize) -> [u8; 4] {
     assert!(n < 1 << 28);
     [
@@ -84,24 +62,20 @@ fn frame(out: &mut Vec<u8>, id: &[u8; 4], body: &[u8]) {
 }
 
 fn text_frame(out: &mut Vec<u8>, id: &[u8; 4], text: &str) {
-    let mut body = vec![3]; // UTF-8
+    let mut body = vec![3];
     body.extend_from_slice(text.as_bytes());
     frame(out, id, &body);
 }
 
-/// Tags of a generated MP3.
 #[derive(Debug, Default, Clone)]
 pub struct Tags<'a> {
     pub title: &'a str,
-    /// Several artists are written as separate ID3v2.4 values.
     pub artists: &'a [&'a str],
     pub album: &'a str,
     pub track: Option<u32>,
-    /// An embedded front cover (`APIC`, `image/jpeg`).
     pub cover: Option<&'a [u8]>,
 }
 
-/// A minimal MP3: an ID3v2.4 tag and two silent MPEG-1 Layer III frames.
 pub fn mp3(tags: &Tags) -> Vec<u8> {
     let mut body = Vec::new();
     text_frame(&mut body, b"TIT2", tags.title);
@@ -113,8 +87,8 @@ pub fn mp3(tags: &Tags) -> Vec<u8> {
     if let Some(cover) = tags.cover {
         let mut apic = vec![0];
         apic.extend_from_slice(b"image/jpeg\0");
-        apic.push(3); // front cover
-        apic.push(0); // empty description
+        apic.push(3);
+        apic.push(0);
         apic.extend_from_slice(cover);
         frame(&mut body, b"APIC", &apic);
     }
@@ -122,15 +96,12 @@ pub fn mp3(tags: &Tags) -> Vec<u8> {
     out.extend_from_slice(&syncsafe(body.len()));
     out.extend_from_slice(&body);
     for _ in 0..2 {
-        // MPEG-1 Layer III, 128 kbit/s, 44.1 kHz: 417-byte frames.
         out.extend_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
         out.resize(out.len() + 413, 0);
     }
     out
 }
 
-/// A JPEG that states `w` x `h` pixels in its header, padded to `len`
-/// bytes (the pixels are not valid; readers must not get that far).
 pub fn jpeg(w: u16, h: u16, len: usize) -> Vec<u8> {
     let mut v = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00".to_vec();
     v.extend_from_slice(b"\xff\xc0\x00\x11\x08");
@@ -149,7 +120,6 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::write(path, bytes)
 }
 
-/// Writes a playlist line by line.
 fn playlist(root: &Path, name: &str, lines: impl Iterator<Item = String>) -> io::Result<()> {
     let mut f = BufWriter::new(File::create(root.join(format!("Playlists/{name}.m3u8")))?);
     f.write_all(b"#EXTM3U\n")?;
@@ -160,13 +130,10 @@ fn playlist(root: &Path, name: &str, lines: impl Iterator<Item = String>) -> io:
     f.flush()
 }
 
-/// Request ids `<ms>-<hex>`: old timestamps, one per index.
 fn id(i: usize) -> String {
     format!("{}-{:08x}", 1_700_000_000_000u64 + i as u64, i)
 }
 
-/// JSON of `v` with `field` (a list) filled with `item(i)` until the file
-/// is about `len` bytes.
 fn fill(
     mut v: serde_json::Value,
     field: &str,
@@ -180,8 +147,6 @@ fn fill(
     v.to_string()
 }
 
-/// A request file of about `len` bytes with every field longer than its
-/// limit (the input most).
 pub(crate) fn request_json(id: &str, len: usize) -> String {
     let v = serde_json::json!({
         "version": 1, "id": "i".repeat(1_000), "input": "",
@@ -194,10 +159,6 @@ pub(crate) fn request_json(id: &str, len: usize) -> String {
     v.to_string()
 }
 
-/// A status file of about `len` bytes. Even `i`: every text field longer
-/// than its limit and every list past its count, filled up with long track
-/// paths. Odd `i`: as many tiny entries as fit (the shape that costs a
-/// reader the most per byte), filled up with one-character tracks.
 pub(crate) fn status_json(i: usize, len: usize) -> String {
     let long = |c: &str, n: usize| c.repeat(n);
     if i.is_multiple_of(2) {
@@ -223,8 +184,6 @@ pub(crate) fn status_json(i: usize, len: usize) -> String {
     }
 }
 
-/// A `worker.json` of about `len` bytes with every field longer than its
-/// limit (a heartbeat that is not fresh).
 pub(crate) fn worker_json(len: usize) -> String {
     let v = serde_json::json!({
         "version": 1, "device": "", "machine": "m".repeat(10_000),
@@ -237,19 +196,12 @@ pub(crate) fn worker_json(len: usize) -> String {
     v.to_string()
 }
 
-/// Size of the files `max_requests` and `max_statuses` write: just under
-/// the read limit.
 pub(crate) const MAX_FILE: usize = MAX_JSON_BYTES as usize - 1024;
 
-/// Writes `n` request files (ids `id(0)`..`id(n)`), each just under the
-/// 1 MiB read limit with every field longer than its limit.
 pub fn max_requests(root: &Path, n: usize) -> io::Result<()> {
     requests_at(root, 0..n, |_| true)
 }
 
-/// Writes `n` status files with the same ids as `max_requests`, each just
-/// under the 1 MiB read limit: every field past its limit, or (every other
-/// file) as many tiny entries as fit.
 pub fn max_statuses(root: &Path, n: usize) -> io::Result<()> {
     statuses_at(root, 0..n)
 }
@@ -283,18 +235,15 @@ fn statuses_at(root: &Path, ids: std::ops::Range<usize>) -> io::Result<()> {
     Ok(())
 }
 
-/// The track path at index `i` of the big album.
 pub fn album_track(i: usize) -> String {
     format!("Hostile Artist/One Album/{i:05}.mp3")
 }
 
-/// Generates the library under `root` (which should be empty).
 pub fn generate(root: &Path, o: &Options) -> io::Result<()> {
     fs::create_dir_all(root.join("Playlists"))?;
     fs::create_dir_all(root.join(".tunemesh/requests"))?;
     fs::create_dir_all(root.join(".tunemesh/status"))?;
 
-    // One huge album, track numbers shuffled against path order.
     let mut numbers: Vec<u32> = (1..=o.album_tracks as u32).collect();
     fastrand::Rng::with_seed(1).shuffle(&mut numbers);
     fs::create_dir_all(root.join("Hostile Artist/One Album"))?;
@@ -309,7 +258,6 @@ pub fn generate(root: &Path, o: &Options) -> io::Result<()> {
         });
         fs::write(root.join(album_track(i)), bytes)?;
     }
-    // The other files: albums of 10, 10 albums per artist.
     for i in 0..o.files.saturating_sub(o.album_tracks) {
         let (artist, album) = (
             format!("Artist {:04}", i / 100),
@@ -327,7 +275,6 @@ pub fn generate(root: &Path, o: &Options) -> io::Result<()> {
         write(&root.join(rel), &bytes)?;
     }
 
-    // Playlists at the entry limit, and more playlists than are listed.
     for p in 0..o.big_playlists {
         let n = o.album_tracks.max(1);
         playlist(
@@ -344,15 +291,9 @@ pub fn generate(root: &Path, o: &Options) -> io::Result<()> {
         )?;
     }
 
-    // Requests (more than the worker considers; the newest that clients
-    // list at the file limit with every field past its limit, the rest
-    // smaller) and status files without requests, in both
-    // of `status_json`'s shapes.
     let listed = o.requests.saturating_sub(MAX_LISTED_REQUESTS + 10);
     requests_at(root, 0..o.requests, |i| i >= listed)?;
     statuses_at(root, 10_000..10_000 + o.statuses)?;
-    // worker.json, .stignore and a playlist of over-long labels: at their
-    // limits, every field filled.
     write(
         &root.join(".tunemesh/worker.json"),
         worker_json(MAX_FILE).as_bytes(),
@@ -381,11 +322,8 @@ pub fn generate(root: &Path, o: &Options) -> io::Result<()> {
     Ok(())
 }
 
-/// The files past each limit.
 fn huge(root: &Path) -> io::Result<()> {
     let mib = 1024 * 1024;
-    // Tags: 1 MiB text fields and 40 artists; covers: 20 MB embedded and
-    // folder covers stating 20,000 x 20,000 pixels; a small valid cover.
     let big = "T".repeat(mib);
     let artists: Vec<String> = (0..40).map(|i| format!("Artist {i}")).collect();
     let artist_refs: Vec<&str> = artists.iter().map(String::as_str).collect();
@@ -423,7 +361,6 @@ fn huge(root: &Path) -> io::Result<()> {
         }),
     )?;
 
-    // Folders deeper than scanned: a track at level 10 and at level 200.
     let mut deep = root.join("Deep");
     for level in 1..=200 {
         deep.push(format!("d{level:03}"));
@@ -440,8 +377,6 @@ fn huge(root: &Path) -> io::Result<()> {
         }
     }
 
-    // Playlists over each limit, and the long entry a writer must keep
-    // readable (R2-astra-1).
     let n = MAX_PLAYLIST_ENTRIES + 1;
     playlist(
         root,
@@ -466,7 +401,6 @@ fn huge(root: &Path) -> io::Result<()> {
         std::iter::once(format!("../{}", "x".repeat(MAX_PLAYLIST_LINE_BYTES - 3))),
     )?;
 
-    // JSON and .stignore past 1 MiB, and an input past 8 KiB.
     let pad = "p".repeat(2 * mib);
     let json = |extra: serde_json::Value| extra.to_string();
     write(
@@ -489,7 +423,6 @@ fn huge(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// What `check` measured.
 #[derive(Debug, Clone)]
 pub struct Report {
     pub tracks: usize,
@@ -501,11 +434,9 @@ pub struct Report {
     pub library: std::time::Duration,
     pub playlists_time: std::time::Duration,
     pub downloads_time: std::time::Duration,
-    /// Peak resident memory of this process (`VmHWM`), in KiB.
     pub peak_rss_kib: u64,
 }
 
-/// Peak resident memory of this process, in KiB (0 if unknown).
 pub fn peak_rss_kib() -> u64 {
     fs::read_to_string("/proc/self/status")
         .ok()
@@ -517,8 +448,6 @@ pub fn peak_rss_kib() -> u64 {
         .unwrap_or(0)
 }
 
-/// Does what a client does on start with `root`: scan, build the library,
-/// summarise every listed playlist, list the recent downloads.
 pub fn check(root: &Path) -> Report {
     use std::time::Instant;
     let t = Instant::now();

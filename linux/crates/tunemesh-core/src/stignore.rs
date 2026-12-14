@@ -1,6 +1,3 @@
-//! `<root>/.stignore` (contract: "`.stignore`"): the Syncthing ignore rules
-//! every device needs so partial files are never synced.
-
 use std::io;
 use std::path::Path;
 
@@ -8,17 +5,8 @@ use crate::fsx::Dir;
 
 pub const FILE_NAME: &str = ".stignore";
 const HEADER: &str = "// TuneMesh";
-/// The rules from `docs/library-format.md`.
 pub const RULES: &[&str] = &["(?d).~tunemesh-*"];
 
-/// Makes sure `<root>/.stignore` contains every rule in `RULES`: missing
-/// ones are appended (exact match after trimming), the user's lines and
-/// their order are kept, and a `// TuneMesh` header is added only when the
-/// file is created. Nothing is written when no rule is missing. A
-/// `.stignore` that is a symlink or not a regular file is refused; one over
-/// `MAX_STIGNORE_BYTES` is left unchanged, with an error saying so and
-/// which rules to add by hand (callers log it). Returns whether the file
-/// was written.
 pub fn ensure(root: &Path) -> io::Result<bool> {
     let dir = Dir::open(root)?;
     let max = crate::limits::MAX_STIGNORE_BYTES;
@@ -43,9 +31,6 @@ pub fn ensure(root: &Path) -> io::Result<bool> {
     }
 }
 
-/// The `.stignore` contents `ensure` writes for `existing` (`None`: no
-/// file), or `None` when no rule is missing. The existing bytes are kept
-/// as they are, invalid UTF-8 included.
 pub fn with_rules(existing: Option<&[u8]>) -> Option<Vec<u8>> {
     let present = |rule: &str| {
         existing.is_some_and(|t| {

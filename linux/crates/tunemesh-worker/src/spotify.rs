@@ -1,25 +1,3 @@
-//! Spotify track, album and playlist links, without any Spotify account.
-//!
-//! Metadata comes from Spotify's public pages; audio comes from YouTube
-//! Music (or YouTube) through yt-dlp, matched by title, artists and duration.
-//!
-//! 1. The embed page (`open.spotify.com/embed/<kind>/<id>`) carries a
-//!    `__NEXT_DATA__` JSON with the name, up to 100 tracks and an anonymous
-//!    access token.
-//! 2. With that token, the web player's GraphQL endpoint
-//!    (`api-partner.spotify.com/pathfinder/v1/query`, operations
-//!    `fetchPlaylist`, `getAlbum`, `getTrack`) pages through the full track
-//!    list with album names and track numbers. It only accepts "persisted
-//!    queries" identified by a hash that changes when Spotify updates its
-//!    web player: the worker tries known hashes, then reads the current
-//!    ones from the web player's JavaScript and caches them in the work
-//!    directory. Variables a new query version requires (booleans) are
-//!    added as `false` when the error names them.
-//! 3. If step 2 fails, the request goes on with the embed's tracks and says
-//!    so in `warnings` when that list may be cut at 100.
-//!
-//! None of this is a documented API; Spotify can change it at any time.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,13 +13,10 @@ use crate::job::{Job, SourceResult};
 use crate::log;
 use crate::ytdlp::{self, Fail, Fetch, Target, limit_note, plural};
 
-/// The embed page lists at most this many tracks.
 const EMBED_LIMIT: usize = 100;
 const PAGE: usize = 100;
 const PATHFINDER: &str = "https://api-partner.spotify.com/pathfinder/v1/query";
 
-/// Persisted query hashes known to work (newest first); refreshed from the
-/// web player when all of them are rejected.
 const KNOWN_HASHES: &[(&str, &str)] = &[
     (
         "fetchPlaylist",
@@ -94,9 +69,7 @@ pub struct SpTrack {
 pub struct Source {
     pub title: Option<String>,
     pub tracks: Vec<SpTrack>,
-    /// Entries that are not Spotify tracks (local files, podcast episodes).
     pub skipped: Vec<(String, String)>,
-    /// Tracks in the whole source, when known.
     pub total: Option<usize>,
     pub warnings: Vec<String>,
 }
@@ -105,8 +78,6 @@ fn is_spotify_id(s: &str) -> bool {
     s.len() == 22 && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// `(kind, id)` from an `open.spotify.com` URL, including `/intl-xx/` and
-/// `/embed/` forms and query strings.
 pub fn parse_url(url: &str) -> Result<(Kind, String), String> {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let path = rest.split(['?', '#']).next().unwrap_or("");
@@ -166,7 +137,6 @@ fn id_from_uri(uri: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The `__NEXT_DATA__` JSON of an embed page.
 pub fn next_data(html: &str) -> Option<Value> {
     let start = html.find("id=\"__NEXT_DATA__\"")?;
     let json_start = start + html[start..].find('>')? + 1;
@@ -245,12 +215,9 @@ pub fn parse_embed(kind: Kind, id: &str, data: &Value) -> Embed {
     }
 }
 
-/// Persisted query hashes, learned ones first, stored in the work directory.
 struct Hashes {
     file: PathBuf,
-    /// Hashes to try first: saved ones, then freshly discovered ones.
     learned: BTreeMap<String, String>,
-    /// What the file holds.
     saved: BTreeMap<String, String>,
     discovered: bool,
 }
@@ -280,7 +247,6 @@ impl Hashes {
         v
     }
 
-    /// Records a hash that worked, in memory and in the work directory.
     fn remember(&mut self, op: &str, hash: &str) {
         self.learned.insert(op.to_owned(), hash.to_owned());
         if self.saved.get(op).map(String::as_str) != Some(hash) {
@@ -291,7 +257,6 @@ impl Hashes {
         }
     }
 
-    /// Reads the current hashes out of the web player's JavaScript.
     fn discover(&mut self, http: &Http) -> Result<BTreeMap<String, String>, String> {
         self.discovered = true;
         let html = http.text("https://open.spotify.com/", &[], 4 << 20)?;
@@ -328,7 +293,6 @@ impl Hashes {
     }
 }
 
-/// A variable named by a "missing variable `$name`: … `Boolean!`" error.
 fn missing_boolean(errors: &Value) -> Option<String> {
     let msg = errors.pointer("/0/message")?.as_str()?;
     let name = msg.strip_prefix("missing variable `$")?.split('`').next()?;
@@ -359,7 +323,6 @@ impl Pathfinder<'_> {
         serde_json::from_str(&text).map_err(|e| format!("Spotify: unexpected answer: {e}"))
     }
 
-    /// Runs `op`, trying hashes and adding required variables as needed.
     fn query(&mut self, op: &str, vars: &Value) -> Result<Value, String> {
         let mut tried: Vec<String> = Vec::new();
         let mut last = "no query hash".to_owned();
@@ -529,7 +492,6 @@ impl Pathfinder<'_> {
     }
 }
 
-/// Fetches the tracks of a Spotify link, at most `max` of them.
 pub fn fetch_source(
     http: &Http,
     work_dir: &Path,
@@ -599,7 +561,6 @@ pub fn fetch_source(
     }
 }
 
-/// Spotify titles carry remaster notes that YouTube Music titles lack.
 fn search_title(title: &str) -> &str {
     match title.split_once(" - ") {
         Some((head, tail))
@@ -623,8 +584,6 @@ fn norm(s: &str) -> String {
         .join(" ")
 }
 
-/// How well a candidate title fits: exact > contained > other, minus
-/// version words the Spotify title does not have.
 fn title_score(spotify: &str, candidate: &str) -> i32 {
     let (s, c) = (norm(search_title(spotify)), norm(candidate));
     let mut score = if s == c {
@@ -651,7 +610,6 @@ fn title_score(spotify: &str, candidate: &str) -> i32 {
     score
 }
 
-/// Accepted duration range for a match: ±max(10 s, 10 %).
 fn window(duration_ms: u64) -> Option<(u64, u64)> {
     (duration_ms > 0).then(|| {
         let secs = duration_ms / 1000;
@@ -660,7 +618,6 @@ fn window(duration_ms: u64) -> Option<(u64, u64)> {
     })
 }
 
-/// `%` doubled so text is literal in a yt-dlp output template.
 fn literal(s: &str) -> String {
     s.replace('%', "%%")
 }
@@ -683,8 +640,6 @@ fn output_template(t: &SpTrack) -> String {
     )
 }
 
-/// Writes Spotify's metadata over what YouTube supplied. A lofty panic
-/// counts as an error (see `library::guarded`).
 fn retag(path: &Path, t: &SpTrack) -> Result<(), String> {
     tunemesh_core::library::guarded(&path.display().to_string(), || retag_unguarded(path, t))
         .unwrap_or_else(|| Err("the tag writer crashed on this file".to_owned()))
@@ -717,7 +672,6 @@ fn retag_unguarded(path: &Path, t: &SpTrack) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Finds the track on YouTube Music (then YouTube) and downloads it.
 fn find_and_download(
     job: &mut Job,
     t: &SpTrack,
@@ -766,7 +720,6 @@ fn find_and_download(
                 break;
             }
             tried_fallback = true;
-            // Plain YouTube results come with durations: closest first.
             match ytdlp::list(job, &format!("ytsearch5:{query}"), None, None) {
                 Ok(l) => {
                     let target = (t.duration_ms / 1000) as f64;

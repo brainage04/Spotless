@@ -1,5 +1,3 @@
-//! Processing one request from start to final status.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -21,28 +19,18 @@ use crate::rundir::RunDir;
 use crate::tools::{Resolved, Tools};
 use crate::{leader, log, signals, spotify, ytdlp};
 
-/// How often progress-only status updates are written (each write syncs to
-/// every device).
 const STATUS_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Source ids (`[<id>]` in file names) mapped to the library path carrying
-/// them, for skipping downloads that are already there. Built on first use
-/// only (a request that fails early never walks the library) and kept
-/// between requests for `SourceIds::MAX_AGE`; the worker's own placements
-/// update it, and a path is checked to still exist before it is used, so a
-/// kept index misses at most files another device added since.
 #[derive(Default)]
 pub struct SourceIds {
     index: HashMap<String, String>,
     built: Option<Instant>,
-    /// Library walks so far.
     pub walks: usize,
 }
 
 impl SourceIds {
     pub const MAX_AGE: Duration = Duration::from_secs(10 * 60);
 
-    /// The index, walking the library if there is none or it is too old.
     fn get(&mut self, root: &Path) -> &mut HashMap<String, String> {
         if self.built.is_none_or(|t| t.elapsed() >= Self::MAX_AGE) {
             self.index = library::source_id_index(root);
@@ -57,31 +45,23 @@ impl SourceIds {
     }
 }
 
-/// What every job shares.
 pub struct Ctx {
     pub root: PathBuf,
     pub work_dir: PathBuf,
-    /// This process's own part of the work directory.
     pub run: RunDir,
     pub limits: Limits,
     pub proxy: Proxy,
     pub http: Http,
     pub tools: Tools,
     pub source_ids: SourceIds,
-    /// This device's playlist bases (contract: "Playlist conflict copies").
     pub bases: Bases,
-    /// Final statuses that could not be written into the library, kept in
-    /// the state directory until they can be.
     pub kept: Kept,
-    /// When a request's status problem was last logged, by id.
     pub reported: HashMap<String, Instant>,
 }
 
-/// How often the same request's status problem is logged again.
 const REPORT_EVERY: Duration = Duration::from_secs(60);
 
 impl Ctx {
-    /// Logs `what` about request `id`, at most once per `REPORT_EVERY`.
     pub fn report(&mut self, id: &str, what: &str) {
         let now = Instant::now();
         self.reported
@@ -93,22 +73,11 @@ impl Ctx {
     }
 }
 
-/// Final statuses the worker could not write into the library (a full
-/// disk, or a status path another device made unwritable), kept in
-/// `<state dir>/unwritten/<library key>/<id>.json` (next to the playlist
-/// bases, so it persists) with the request file left in place. A kept
-/// request is never run again, also after a restart: `retry_kept` writes
-/// its status once it can, then removes the request.
 pub struct Kept {
     dir: PathBuf,
 }
 
 impl Kept {
-    /// Kept statuses of the library at `root` under `state_dir`
-    /// (`merge::state_dir()`, else the work directory). Temporary files a
-    /// crash left there while keeping a status are removed; only those a
-    /// minute old, since another worker of the same user and library (the
-    /// desktop app's and a user service) may be keeping a status right now.
     pub fn new(state_dir: &Path, root: &Path) -> Self {
         let kept = Self {
             dir: state_dir
@@ -159,11 +128,6 @@ impl Kept {
     }
 }
 
-/// Writes the kept final statuses (`Kept`) that can be written now and
-/// removes their requests; drops those whose request was deleted. A kept
-/// status stays until its request file is gone, so a request file that
-/// cannot be deleted is not run again. Returns the ids still kept: their
-/// requests are not run.
 pub fn retry_kept(ctx: &mut Ctx) -> HashSet<String> {
     let mut still = HashSet::new();
     for id in ctx.kept.ids() {
@@ -172,7 +136,6 @@ pub fn retry_kept(ctx: &mut Ctx) -> HashSet<String> {
             let _ = fs::remove_file(&path);
             continue;
         }
-        // Written at an earlier poll; only the request is left to delete.
         let written = if request::read_state(&ctx.root, &id).is_some_and(RequestState::is_final) {
             Ok(())
         } else {
@@ -199,9 +162,6 @@ pub fn retry_kept(ctx: &mut Ctx) -> HashSet<String> {
     still
 }
 
-/// Deletes the request file of `id`, whose status is final; returns
-/// whether it is gone. A failure is logged once a minute, and the caller
-/// tries again at its next poll without running the request.
 fn remove_finished(ctx: &mut Ctx, id: &str) -> bool {
     match request::cancel(&ctx.root, id) {
         Ok(()) => {
@@ -224,29 +184,20 @@ pub struct Job<'a> {
     pub root: &'a Path,
     pub ctx: &'a Ctx,
     pub tools: Resolved,
-    /// Per-request scratch directory outside the library.
     pub dir: PathBuf,
     pub req: Request,
     pub status: Status,
-    /// Source id → library path, for deduplication.
     pub ids: SourceIds,
-    /// Items that failed, including those beyond the listed `failures`.
     pub failed: usize,
-    /// Every track the request produced or matched (the status lists at
-    /// most `MAX_STATUS_TRACKS`), for the playlist.
     pub tracks: Vec<String>,
     last_write: Instant,
 }
 
-/// What a source did for the request.
 #[derive(Default)]
 pub struct SourceResult {
-    /// Title of the source playlist/album, for `playlistFromSource`.
     pub source_playlist: Option<String>,
-    /// Number of items the request covered.
     pub total: usize,
     pub stopped: Option<Stop>,
-    /// The source could not be resolved at all.
     pub fatal: Option<String>,
 }
 
@@ -266,7 +217,6 @@ impl SourceResult {
     }
 }
 
-/// Bytes below `dir` (regular files only, symlinks not followed).
 fn dir_size(dir: &Path) -> u64 {
     let mut total = 0;
     let mut stack = vec![dir.to_path_buf()];
@@ -301,7 +251,6 @@ fn human_bytes(n: u64) -> String {
 }
 
 impl Job<'_> {
-    /// Why the current work should stop, if it should.
     pub fn stop_reason(&self) -> Option<Stop> {
         if signals::stop_requested() || leader::lost() {
             return Some(Stop::Interrupted);
@@ -312,9 +261,6 @@ impl Job<'_> {
         None
     }
 
-    /// `stop_reason`, plus the scratch directory size limit while a
-    /// downloader runs (yt-dlp cannot enforce `--max-filesize` when the size
-    /// is not announced in advance).
     pub fn child_check(&self) -> Option<Stop> {
         self.stop_reason().or_else(|| {
             let limit = self
@@ -332,7 +278,6 @@ impl Job<'_> {
         })
     }
 
-    /// Writes the status now if `force` or enough time has passed.
     pub fn flush(&mut self, force: bool) {
         if (force || self.last_write.elapsed() >= STATUS_INTERVAL)
             && let Err(e) = self.write_status()
@@ -361,8 +306,6 @@ impl Job<'_> {
         self.flush(true);
     }
 
-    /// Marks item `index` (0-based) of `total` finished and writes the
-    /// status.
     pub fn item_done(&mut self, index: usize, total: usize) {
         self.status.items_done = Some((index + 1) as u32);
         self.status.progress = Some(((index + 1) as f64 / total.max(1) as f64).clamp(0.0, 1.0));
@@ -375,7 +318,6 @@ impl Job<'_> {
         self.flush(true);
     }
 
-    /// Records a failed item; written with the next `item_done`.
     pub fn fail_item(&mut self, item: String, error: String) {
         log!("[{}] {item}: {error}", self.req.id);
         self.failed += 1;
@@ -386,7 +328,6 @@ impl Job<'_> {
         Dir::open(self.root)
     }
 
-    /// The library path of an already present track with this source id.
     pub fn existing(&mut self, id: &str) -> Option<String> {
         let root = self.root_dir().ok()?;
         self.ids
@@ -396,13 +337,11 @@ impl Job<'_> {
             .cloned()
     }
 
-    /// Records a track; written with the next `item_done`.
     pub fn add_track(&mut self, rel: String) {
         self.status.tracks.push(&rel);
         self.tracks.push(rel);
     }
 
-    /// Free space check before a download starts.
     pub fn check_space(&self) -> Result<(), String> {
         let min = self.ctx.limits.min_free_space;
         for (what, dir) in [
@@ -423,13 +362,6 @@ impl Job<'_> {
         Ok(())
     }
 
-    /// Moves a finished download from the scratch directory into the library
-    /// as `<Artist>/<Album>/<Title> [<id>].<ext>`, deduplicating by id.
-    ///
-    /// `produced` must be a regular file inside this job's scratch directory.
-    /// Every directory on the way into the library is opened without
-    /// following symlinks, so a synced symlink in place of an artist or album
-    /// directory is refused rather than written through.
     pub fn place(&mut self, produced: &Path) -> io::Result<String> {
         let job_dir = self.dir.canonicalize()?;
         let canonical = produced.canonicalize()?;
@@ -471,9 +403,6 @@ impl Job<'_> {
             fs::remove_file(&canonical)?;
             return Ok(existing);
         }
-        // Android's shared storage is case-insensitive: "XI" and "xi" are one
-        // directory there and Syncthing refuses to sync the second, so an
-        // artist or album directory that exists in another casing is reused.
         let root = self.root_dir()?;
         let artist_name = existing_casing(&root, &sanitize::component(artist));
         let artist_dir = root.sub(&artist_name, true)?;
@@ -514,8 +443,7 @@ impl Job<'_> {
     }
 }
 
-/// `name`, or the name of an existing directory in `parent` that differs from
-/// it only in letter case (symlinks never match).
+// Reuse existing artist/album dirs ignoring case because Android shared storage is case-insensitive.
 fn existing_casing(parent: &Dir, name: &str) -> String {
     let folded = name.to_lowercase();
     parent
@@ -544,8 +472,6 @@ fn host(url: &str) -> Option<String> {
 }
 
 fuzz_pub! {
-/// Classifies request input: Spotify URL, other URL, or search text. Bare
-/// `host.tld/path` input without a scheme counts as an https URL.
 fn classify(input: &str) -> Input {
     let input = input.trim();
     let lower = input.to_ascii_lowercase();
@@ -572,9 +498,6 @@ fn classify(input: &str) -> Input {
 }
 }
 
-/// Appends `tracks` to the playlist `name` (Liked Songs: inserted at the
-/// top), creating it if needed. A playlist whose name differs only in letter
-/// case is the same playlist. Returns the name of the playlist written.
 pub fn add_to_playlist(
     root: &Path,
     bases: &Bases,
@@ -604,8 +527,6 @@ pub fn add_to_playlist(
             label: l.clone(),
         })
     };
-    // Under the Playlists/ lock, so an app on this machine editing the same
-    // playlist does not lose its edit or ours.
     let add = |p: &mut Playlist| {
         if p.name == LIKED_SONGS {
             p.like_all(tracks.iter().map(String::as_str));
@@ -630,17 +551,9 @@ pub fn add_to_playlist(
     Ok(name)
 }
 
-/// Runs the oldest of `requests` that can run; returns whether one ran.
-/// One whose status is already final (it ran, but its request file could
-/// not be deleted, or the worker stopped in between) is not run again:
-/// only deleting its request file is tried again. One whose status cannot
-/// be written (a full disk, or a status path another device made
-/// unwritable) is skipped, and when none can run, the caller waits.
 pub fn run_next(ctx: &mut Ctx, requests: Vec<Request>) -> bool {
     for r in requests {
         let id = r.id.to_string();
-        // Removed since it was listed (a kept status written, or the
-        // request cancelled).
         if request::is_cancelled(&ctx.root, &id) {
             continue;
         }
@@ -656,10 +569,6 @@ pub fn run_next(ctx: &mut Ctx, requests: Vec<Request>) -> bool {
     false
 }
 
-/// Processes one request to a final state, or back to `queued` when the
-/// worker is interrupted. A request whose status cannot be written at the
-/// start is not run (`Err`, the request stays); a final status that cannot
-/// be written is kept (`Kept`) and the request stays.
 pub fn process(ctx: &mut Ctx, req: Request) -> io::Result<()> {
     let ids = std::mem::take(&mut ctx.source_ids);
     let (ids, result) = run(ctx, req, ids);
@@ -667,14 +576,10 @@ pub fn process(ctx: &mut Ctx, req: Request) -> io::Result<()> {
     result
 }
 
-/// `process`; returns the source-id index for the next request.
 fn run(ctx: &mut Ctx, req: Request, ids: SourceIds) -> (SourceIds, io::Result<()>) {
     let id = req.id.clone();
     let mut status = Status::new(&req, RequestState::Downloading);
     status.progress = Some(0.0);
-    // Nothing is run for a request whose status cannot be written: its
-    // result could not be reported, and a status path another device made
-    // unwritable must not hold up the others.
     if let Err(e) = status.write(&ctx.root) {
         return (ids, Err(e));
     }
@@ -684,8 +589,6 @@ fn run(ctx: &mut Ctx, req: Request, ids: SourceIds) -> (SourceIds, io::Result<()
     if let Err(e) = fs::create_dir_all(&dir) {
         log!("[{id}] creating {}: {e}", dir.display());
     }
-    // A request whose input was cut on reading fails at once, without
-    // resolving tools.
     let too_long = req.input.was_cut();
     let tools = if too_long {
         Err("The request is too long (more than 8 KiB)".to_owned())
@@ -730,14 +633,9 @@ fn run(ctx: &mut Ctx, req: Request, ids: SourceIds) -> (SourceIds, io::Result<()
     (job.ids, Ok(()))
 }
 
-/// Sets and writes the final status, then removes the request file. When
-/// the final status cannot be written, it is kept (`Kept`) and the request
-/// file stays, so the request is neither lost nor run again; only if it
-/// cannot be kept either is the request removed without it.
 fn finish(job: &mut Job, r: SourceResult) {
     let id = job.req.id.clone();
     if r.stopped == Some(Stop::Interrupted) {
-        // Resumed by whichever worker runs next.
         let s = &mut job.status;
         s.state = RequestState::Queued;
         s.progress = None;
@@ -796,8 +694,6 @@ fn finish(job: &mut Job, r: SourceResult) {
                     job.tracks.len()
                 ),
                 Err(e) => {
-                    // Too large (contract: "Playlists"): the playlist is
-                    // left unchanged and the warning says so.
                     let warning = format!("Could not update playlist “{name}”: {e}");
                     if playlist::is_too_large(&e) {
                         s.add_warning(warning.clone());
@@ -835,8 +731,6 @@ fn finish(job: &mut Job, r: SourceResult) {
             ),
         }
     }
-    // When this fails, `run_next` does not run the request again (its
-    // status is final) and tries the deletion again at every poll.
     if let Err(e) = request::cancel(job.root, &id) {
         log!(
             "[{id}] removing request file: {e}; tried again at every poll, the request is not run again"

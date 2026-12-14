@@ -1,15 +1,3 @@
-//! The worker's filtering egress proxy.
-//!
-//! yt-dlp follows redirects, reads manifests, fetches fragments and
-//! thumbnails, and an extractor may find further URLs inside a page: none of
-//! that can be checked from outside before it happens. So every network
-//! connection yt-dlp (and its ffmpeg) and the worker's own HTTP client make
-//! goes through this proxy, which listens on 127.0.0.1 on a random port and
-//! requires a per-run credential. For each `CONNECT host:port` or plain
-//! `GET http://…` it resolves the host once, refuses the connection when any
-//! address is not public or belongs to this host (`netguard`), and otherwise
-//! connects to the checked address itself.
-
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -22,7 +10,6 @@ use crate::{log, netguard};
 const MAX_CONNECTIONS: usize = 64;
 const MAX_HEAD_BYTES: usize = 32 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// A tunnel with no traffic in either direction for this long is closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 type Checker = dyn Fn(&str, u16) -> Result<Vec<SocketAddr>, String> + Send + Sync;
@@ -41,7 +28,6 @@ struct Shared {
     refusals: Arc<Mutex<Vec<String>>>,
 }
 
-/// 128 random bits from the kernel, as hex.
 fn random_token() -> String {
     let mut buf = [0u8; 16];
     // SAFETY: getrandom writes at most `buf.len()` bytes into `buf`.
@@ -72,7 +58,6 @@ fn base64(input: &[u8]) -> String {
 }
 
 impl Proxy {
-    /// Starts the proxy with the real `netguard` check.
     pub fn start() -> io::Result<Self> {
         Self::start_with(Box::new(netguard::resolve_checked))
     }
@@ -120,8 +105,6 @@ impl Proxy {
         })
     }
 
-    /// `http://user:password@127.0.0.1:port`, for `--proxy` and the
-    /// `http_proxy`/`https_proxy` variables.
     pub fn url(&self) -> String {
         format!(
             "http://{}:{}@127.0.0.1:{}",
@@ -129,7 +112,6 @@ impl Proxy {
         )
     }
 
-    /// Refusals since the last call, oldest first.
     pub fn take_refusals(&self) -> Vec<String> {
         std::mem::take(&mut *self.refusals.lock().unwrap_or_else(|e| e.into_inner()))
     }
@@ -157,7 +139,6 @@ fn respond(mut stream: &TcpStream, code: u16, reason: &str) -> io::Result<()> {
     stream.flush()
 }
 
-/// Splits `host:port` (IPv6 literals in brackets) with a default port.
 fn split_host_port(authority: &str, default_port: u16) -> Option<(String, u16)> {
     let authority = authority.rsplit('@').next()?;
     let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
@@ -183,7 +164,6 @@ struct Head {
     headers: Vec<(String, String)>,
 }
 
-/// The lines of a request or response head, without the blank line.
 fn read_head_lines(reader: &mut BufReader<TcpStream>) -> io::Result<Option<Vec<String>>> {
     let mut lines = Vec::new();
     let mut total = 0;
@@ -253,8 +233,6 @@ fn connect(addrs: &[SocketAddr]) -> io::Result<TcpStream> {
     Err(last)
 }
 
-/// Last traffic in either direction of one connection, shared by the
-/// threads copying each direction.
 struct Activity {
     start: Instant,
     last_ms: AtomicU64,
@@ -281,8 +259,6 @@ impl Activity {
     }
 }
 
-/// Copies `from` to `to` until `from` ends, at most `limit` bytes, or the
-/// connection (both directions together) has been idle too long.
 fn pump(
     mut from: &TcpStream,
     mut to: &TcpStream,
@@ -319,8 +295,6 @@ fn pump(
     }
 }
 
-/// A CONNECT tunnel: copies both directions until either side closes, or
-/// until no traffic has passed in either direction for `idle`.
 fn splice(client: TcpStream, upstream: TcpStream, idle: Duration) -> io::Result<()> {
     let activity = Activity::new(idle);
     let (c, u, a) = (client.try_clone()?, upstream.try_clone()?, activity.clone());
@@ -332,7 +306,6 @@ fn splice(client: TcpStream, upstream: TcpStream, idle: Duration) -> io::Result<
                 let _ = c.shutdown(Shutdown::Both);
                 let _ = u.shutdown(Shutdown::Both);
             } else {
-                // The client is done sending; the answer may still come.
                 let _ = u.shutdown(Shutdown::Write);
             }
         })?;
@@ -350,11 +323,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-/// One plain-HTTP exchange: the request body (by `Content-Length`) goes
-/// upstream, then exactly one response comes back with `Connection: close`.
-/// Nothing else the client sends on this connection is forwarded, so a
-/// kept-alive client connection can never send a second request to the
-/// first request's host.
 fn exchange(
     client: TcpStream,
     mut client_reader: BufReader<TcpStream>,
@@ -363,20 +331,16 @@ fn exchange(
     idle: Duration,
 ) -> io::Result<()> {
     let activity = Activity::new(idle);
-    // Request body: what the head reader already buffered, then the rest.
     let buffered = client_reader.buffer().len() as u64;
     let take = buffered.min(request_len);
     (&upstream).write_all(&client_reader.buffer()[..take as usize])?;
     client_reader.consume(take as usize);
     pump(&client, &upstream, &activity, Some(request_len - take))?;
-    // Bytes beyond the body are not forwarded; the client gets
-    // `Connection: close` and must open a new connection.
     let watcher = {
         let (c, u) = (client.try_clone()?, upstream.try_clone()?);
         thread::Builder::new()
             .name("egress-watch".into())
             .spawn(move || {
-                // Until the client closes (it read the answer, or gave up).
                 let mut buf = [0u8; 4096];
                 loop {
                     match (&c).read(&mut buf) {
@@ -428,7 +392,6 @@ fn exchange(
         } else {
             header(&headers, "content-length").and_then(|v| v.parse::<u64>().ok())
         };
-        // Body: the buffered part, then the rest up to Content-Length (or EOF).
         let pending = up_reader.buffer().to_vec();
         let first = len.map_or(pending.len() as u64, |l| l.min(pending.len() as u64));
         (&client).write_all(&pending[..first as usize])?;
@@ -514,7 +477,6 @@ fn handle(stream: TcpStream, shared: &Shared) -> io::Result<()> {
     match origin_target {
         None => {
             (&stream).write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")?;
-            // Bytes the client sent after the head (the TLS hello).
             upstream.write_all(reader.buffer())?;
             splice(stream, upstream, IDLE_TIMEOUT)
         }
@@ -533,7 +495,6 @@ fn handle(stream: TcpStream, shared: &Shared) -> io::Result<()> {
                 }
                 out.push_str(&format!("{k}: {v}\r\n"));
             }
-            // One request per connection: the next one may go elsewhere.
             out.push_str("Connection: close\r\n\r\n");
             upstream.write_all(out.as_bytes())?;
             exchange(stream, reader, upstream, body_len, IDLE_TIMEOUT)

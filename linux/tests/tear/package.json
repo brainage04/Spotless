@@ -1,0 +1,13 @@
+{
+  "name": "spotless-tear-tests",
+  "private": true,
+  "scripts": {
+    "build": "bun build-native.ts",
+    "test:tear": "tear test playlist.tear.ts edits.tear.ts queue.tear.ts library.tear.ts --runs 100 --seed 5179",
+    "test:queue": "tear test queue.tear.ts --runs 100 --seed 5179",
+    "test:library": "tear test library.tear.ts --runs 100 --seed 5179"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.3.1"
+  }
+}

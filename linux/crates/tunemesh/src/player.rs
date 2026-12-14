@@ -1,7 +1,3 @@
-//! Playback: the queue (context, shuffle, repeat, user-queued tracks) on top
-//! of libmpv. mpv's own playlist only ever holds the current track and the
-//! next one, so gapless playback works while TuneMesh owns the queue.
-
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::os::fd::AsRawFd;
@@ -16,13 +12,6 @@ use serde::{Deserialize, Serialize};
 use crate::config;
 use crate::mpv::{EndReason, Event, Mpv};
 
-/// An open library track and the path mpv opens it by.
-///
-/// Library files arrive from every synced device, and a file can be swapped
-/// for a symlink after the scan. So the app opens each track itself, below
-/// the root without following symlinks, and mpv opens `/proc/self/fd/N`:
-/// that names the inode the app opened, whatever happens to the path later.
-/// The `File` must stay open until mpv has opened the track.
 pub struct OpenTrack {
     file: File,
     pub mpv_path: String,
@@ -34,7 +23,6 @@ pub fn open_track(root: &Path, rel: &str) -> std::io::Result<OpenTrack> {
     Ok(OpenTrack { file, mpv_path })
 }
 
-/// The first of `candidates` (queue index, path) that opens safely.
 pub(crate) fn first_playable(
     root: &Path,
     candidates: impl IntoIterator<Item = (usize, String)>,
@@ -56,17 +44,10 @@ impl OpenTrack {
     }
 }
 
-/// Files of entries mpv dropped are kept open at most this long: until
-/// mpv reports progress, and never more than this many.
 const MAX_RETIRED: usize = 2;
 
-/// The open files behind mpv's entries.
-///
-/// mpv opens `/proc/self/fd/N` some time after `loadfile`, so a file of an
-/// entry mpv dropped stays open until mpv has moved on (a file loaded, an
-/// entry ended); otherwise its number could be reused by an unrelated file
-/// before mpv opens it. At most current + next + `MAX_RETIRED` are open.
 #[derive(Default)]
+// Keep dropped track FDs open until mpv advances because loadfile opens /proc/self/fd/N asynchronously.
 struct TrackFiles {
     current: Option<File>,
     next: Option<File>,
@@ -90,17 +71,13 @@ impl TrackFiles {
         let f = self.next.take();
         self.retire(f);
     }
-    /// The preloaded next entry became the current one.
     fn advance(&mut self) {
         self.retire_current();
         self.current = self.next.take();
     }
-    /// mpv loaded a file or ended an entry: dropped entries are done with.
     fn mpv_moved_on(&mut self) {
         self.retired.clear();
     }
-    /// mpv ended playback (end of queue or a failed load): nothing it
-    /// plays needs a file any more.
     fn release_all(&mut self) {
         *self = Self::default();
     }
@@ -121,7 +98,6 @@ pub enum Repeat {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueueItem {
     pub path: String,
-    /// Added with "Play next"/"Add to queue" rather than from the context.
     #[serde(default)]
     pub user: bool,
 }
@@ -133,7 +109,6 @@ pub enum Change {
     Position,
     Queue,
     Options,
-    /// The user (or an MPRIS client) jumped to a position.
     Seeked,
 }
 
@@ -153,7 +128,6 @@ struct Saved {
 struct State {
     items: Vec<QueueItem>,
     current: Option<usize>,
-    /// The context in its original order (for un-shuffling).
     context: Vec<String>,
     context_name: String,
     shuffle: bool,
@@ -162,16 +136,12 @@ struct State {
     playing: bool,
     position: f64,
     duration: f64,
-    /// Whether mpv has the current track loaded.
     loaded: bool,
     current_entry: Option<i64>,
-    /// mpv playlist entry id, queue index and path of the preloaded next track.
     next_entry: Option<(i64, usize, String)>,
 }
 
 impl State {
-    /// Queue indices that may follow the current track, in play order:
-    /// the rest of the queue, then (with repeat all) from the start again.
     fn upcoming(&self) -> impl Iterator<Item = usize> + use<> {
         let (rest, again) = match self.current {
             None => (0..0, 0..0),
@@ -195,7 +165,6 @@ impl State {
         }
     }
 
-    /// Indices after the current one that the user queued, in order.
     fn upcoming_user(&self) -> Vec<QueueItem> {
         let start = self.current.map_or(0, |c| c + 1);
         self.items[start.min(self.items.len())..]
@@ -205,9 +174,6 @@ impl State {
             .collect()
     }
 
-    /// Drops `paths` from the queue and the context. Returns whether the
-    /// current item was dropped; the current item is then the first kept item
-    /// that followed it (wrapping to the start with `Repeat::All`), or none.
     fn remove_paths(&mut self, paths: &[String]) -> bool {
         let cur = self.current;
         let current_gone = cur
@@ -247,20 +213,16 @@ pub struct Player {
     files: RefCell<TrackFiles>,
     save_scheduled: Cell<bool>,
     ticks_since_save: Cell<u32>,
-    /// The thread that writes `state.json`.
     saver: mpsc::Sender<SaveJob>,
     me: Weak<Player>,
 }
 
-/// A state to write, and who waits for it to be written.
 type SaveJob = (Saved, Option<mpsc::Sender<()>>);
 
 fn state_file() -> PathBuf {
     config::state_dir().join("state.json")
 }
 
-/// Writes the saved states it is sent, in order; when several are waiting
-/// only the newest is written.
 fn saver_thread() -> mpsc::Sender<SaveJob> {
     let (tx, rx) = mpsc::channel::<SaveJob>();
     std::thread::Builder::new()
@@ -374,8 +336,6 @@ impl Player {
         }
     }
 
-    // ---- read access -------------------------------------------------
-
     pub fn current_path(&self) -> Option<String> {
         let st = self.st.borrow();
         st.current
@@ -403,12 +363,9 @@ impl Player {
     pub fn context_name(&self) -> String {
         self.st.borrow().context_name.clone()
     }
-    /// The queue entry at `index`.
     pub fn item(&self, index: usize) -> Option<QueueItem> {
         self.st.borrow().items.get(index).cloned()
     }
-    /// The queue's length, the current index and how many user-queued
-    /// entries follow the current one.
     pub fn queue_shape(&self) -> (usize, Option<usize>, usize) {
         let st = self.st.borrow();
         let user = st.current.map_or(0, |c| {
@@ -419,8 +376,6 @@ impl Player {
     pub fn has_track(&self) -> bool {
         self.current_path().is_some()
     }
-
-    // ---- mpv plumbing ------------------------------------------------
 
     fn entry_id_at(&self, index: i64) -> Option<i64> {
         self.mpv.as_ref()?.get_i64(&format!("playlist/{index}/id"))
@@ -433,7 +388,6 @@ impl Player {
         }
     }
 
-    /// Loads the current item into mpv, replacing whatever played.
     fn load_current(&self, start: f64, play: bool) {
         let Some(mpv) = self.mpv.clone() else { return };
         let Some(path) = self.current_path() else {
@@ -448,7 +402,6 @@ impl Player {
             files.retire_next();
         }
         let Some(track) = self.open(&path) else {
-            // Unreadable or not a regular file: show it, stopped.
             let _ = mpv.command(&["stop"]);
             {
                 let mut st = self.st.borrow_mut();
@@ -493,17 +446,11 @@ impl Player {
         ]);
     }
 
-    /// Appends the next item to mpv's playlist (which holds only the current
-    /// track at this point).
     fn append_next(&self) {
         let Some(mpv) = self.mpv.clone() else { return };
-        // Paths are copied one at a time, as candidates are tried: the queue
-        // may hold 40,000 tracks.
         let found = {
             let st = self.st.borrow();
             let candidates = st.upcoming().map(|i| (i, st.items[i].path.clone()));
-            // Tracks deleted or replaced since the scan are skipped, so
-            // playback goes on with the next one that opens.
             first_playable(&self.root.borrow(), candidates)
         };
         let Some((index, path, track)) = found else {
@@ -520,7 +467,6 @@ impl Player {
         }
     }
 
-    /// Re-aligns mpv's preloaded next track after the queue changed.
     fn sync_next(&self) {
         if !self.st.borrow().loaded {
             return;
@@ -549,7 +495,6 @@ impl Player {
         }
     }
 
-    /// Handles an advance mpv already made but whose event is not processed yet.
     fn catch_up(&self) {
         let Some(mpv) = &self.mpv else { return };
         let next_id = self.st.borrow().next_entry.as_ref().map(|n| n.0);
@@ -561,7 +506,6 @@ impl Player {
         }
     }
 
-    /// The preloaded next track became the current one.
     fn advanced(&self) {
         {
             let mut st = self.st.borrow_mut();
@@ -632,16 +576,12 @@ impl Player {
                 self.st.borrow_mut().duration = d;
                 self.emit(&[Change::Position]);
             }
-            // mpv has opened its newest file: older ones are done with.
             Event::FileLoaded => self.files.borrow_mut().mpv_moved_on(),
             Event::Shutdown => {}
         }
     }
 
-    /// The last track finished: stop at its start, paused.
     fn ended(&self) {
-        // Called on mpv's end-file for the current entry: it is done with
-        // every file, including one that failed to load.
         self.files.borrow_mut().release_all();
         {
             let mut st = self.st.borrow_mut();
@@ -695,10 +635,6 @@ impl Player {
         self.me.clone()
     }
 
-    // ---- commands ----------------------------------------------------
-
-    /// Plays `tracks` as a context starting at `start`. User-queued tracks
-    /// stay queued right after the started track.
     pub fn play_tracks(
         &self,
         name: &str,
@@ -731,7 +667,6 @@ impl Player {
                     .collect();
                 fastrand::shuffle(&mut rest);
                 let first = if shuffle == Some(true) && start == 0 {
-                    // "Shuffle play" starts on a random track.
                     let i = fastrand::usize(..tracks.len());
                     rest = tracks
                         .iter()
@@ -835,9 +770,7 @@ impl Player {
         self.emit(&[Change::Position, Change::Seeked]);
     }
 
-    /// Sets the volume (0-100). NaN and infinities (possible from D-Bus
-    /// callers) are ignored: they would reach mpv and be saved as `null`,
-    /// which makes the next start lose the queue.
+    // Ignore NaN/Inf volume from D-Bus so mpv and state.json never save null and lose the queue.
     pub fn set_volume(&self, v: f64) {
         let Some(v) = sane_volume(v) else { return };
         if (self.st.borrow().volume - v).abs() < 0.01 {
@@ -918,12 +851,10 @@ impl Player {
         });
     }
 
-    /// Inserts tracks right after the current one.
     pub fn play_next(&self, paths: &[String]) {
         self.insert_user(paths, false);
     }
 
-    /// Appends tracks after the other user-queued tracks.
     pub fn add_to_queue(&self, paths: &[String]) {
         self.insert_user(paths, true);
     }
@@ -969,7 +900,6 @@ impl Player {
         }
     }
 
-    /// Plays the queue item at `index`.
     pub fn jump_to(&self, index: usize) {
         if index < self.st.borrow().items.len() {
             self.st.borrow_mut().current = Some(index);
@@ -993,7 +923,6 @@ impl Player {
         self.emit(&[Change::Queue]);
     }
 
-    /// Moves the queue item at `from` to position `to` (both after current).
     pub fn move_item(&self, from: usize, to: usize) {
         {
             let mut st = self.st.borrow_mut();
@@ -1009,10 +938,7 @@ impl Player {
         self.emit(&[Change::Queue]);
     }
 
-    /// Drops deleted tracks from the queue; when the current one goes, plays
-    /// on from the next track that is not deleted too.
     pub fn remove_paths(&self, paths: &[String]) {
-        // Settle an advance mpv already made before queue indices change.
         self.catch_up();
         let (current_gone, loaded, play) = {
             let mut st = self.st.borrow_mut();
@@ -1043,8 +969,6 @@ impl Player {
         self.sync_next();
         self.emit(&[Change::Track, Change::Playing, Change::Queue]);
     }
-
-    // ---- persistence -------------------------------------------------
 
     fn restore(&self) {
         let Ok(bytes) = std::fs::read(state_file()) else {
@@ -1078,13 +1002,10 @@ impl Player {
         }
     }
 
-    /// Saves the queue and position on the state thread: with a long queue
-    /// writing it takes tens of milliseconds the window must not wait for.
     pub fn save(&self) {
         let _ = self.saver.send((self.snapshot(), None));
     }
 
-    /// Saves and waits until the state is on disk (before quitting).
     fn save_now(&self) {
         let (tx, rx) = mpsc::channel();
         if self.saver.send((self.snapshot(), Some(tx))).is_ok() {
@@ -1105,7 +1026,6 @@ impl Player {
         });
     }
 
-    /// Saves state and stops mpv.
     pub fn shutdown(&self) {
         if let Some(mpv) = &self.mpv
             && let Some(pos) = mpv.get_f64("time-pos")

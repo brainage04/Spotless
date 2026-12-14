@@ -1,5 +1,3 @@
-//! Left navigation: main sections plus "Your Library".
-
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -16,10 +14,8 @@ pub struct Sidebar {
     pub widget: gtk::Box,
     app: Weak<App>,
     nav: Vec<(Route, gtk::Button)>,
-    /// The library list's model and the entries it holds.
     store: gio::ListStore,
     entries: RefCell<Vec<Entry>>,
-    /// Every row widget the list has made (bound or not).
     rows: RefCell<Vec<Row>>,
 }
 
@@ -30,7 +26,6 @@ enum Art {
     Cover(Source),
 }
 
-/// One entry of "Your Library".
 #[derive(Clone, PartialEq)]
 struct Entry {
     art: Art,
@@ -39,14 +34,12 @@ struct Entry {
     route: Route,
 }
 
-/// A recycled row of the library list.
 #[derive(Clone)]
 struct Row {
     button: gtk::Button,
     art: gtk::Box,
     title: gtk::Label,
     subtitle: gtk::Label,
-    /// The bound entry's page; empty while unbound.
     route: Rc<RefCell<Option<Route>>>,
 }
 
@@ -147,9 +140,6 @@ impl Sidebar {
         add.connect_clicked(move |_| create_playlist_dialog(&a));
         head.append(&add);
         lib_panel.append(&head);
-        // A recycling list: a library may hold a thousand playlists, and a
-        // box of a thousand rows took a quarter of a second to rebuild and
-        // measure after every playlist, like or library change.
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let factory = gtk::SignalListItemFactory::new();
         let list = gtk::ListView::builder()
@@ -274,7 +264,6 @@ impl Sidebar {
             .cloned()
     }
 
-    /// Marks a row as the page shown and as the context playing.
     fn style(&self, row: &Row, shown: &Route, context: &str) {
         let route = row.route.borrow();
         let active = route.as_ref() == Some(shown);
@@ -288,8 +277,6 @@ impl Sidebar {
         }
     }
 
-    /// Updates the library list in place: only the entries that changed
-    /// are replaced, so the list keeps its scroll position.
     pub fn rebuild(&self) {
         let Some(app) = self.app.upgrade() else {
             return;
@@ -374,7 +361,6 @@ impl Sidebar {
         }
     }
 
-    /// Marks the playlist currently playing.
     pub fn update_playing(&self) {
         if let Some(app) = self.app.upgrade() {
             self.set_active(&app.route());

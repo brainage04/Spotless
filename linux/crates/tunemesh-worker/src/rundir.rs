@@ -1,19 +1,9 @@
-//! Each worker process works in its own `<work dir>/run/<id>/` (job
-//! directories, yt-dlp's temporary files, the ffmpeg shim), holding an
-//! exclusive `flock` on `<id>/lock` for as long as it runs. Several workers
-//! may share one work directory (the desktop app's child and a user service
-//! both default to `~/.cache/tunemesh/worker`); each removes only run
-//! directories whose lock nobody holds, so a waiting worker never deletes
-//! the downloads of the active one. Caches (`cache/`,
-//! `spotify-queries.json`) stay shared in the work directory.
-
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// A run directory still being set up; others leave it alone this long.
 const SETUP_GRACE: Duration = Duration::from_secs(3600);
 const NEW_PREFIX: &str = ".new-";
 
@@ -22,7 +12,6 @@ pub struct RunDir {
     _lock: File,
 }
 
-/// Takes an exclusive lock on `file` without waiting.
 fn try_lock(file: &File) -> io::Result<bool> {
     // SAFETY: flock on a descriptor we own.
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
@@ -42,7 +31,6 @@ fn older_than(path: &Path, age: Duration) -> bool {
         .is_ok_and(|t| SystemTime::now().duration_since(t).is_ok_and(|a| a > age))
 }
 
-/// Removes run directories no running worker owns.
 fn sweep(runs: &Path) {
     let Ok(entries) = fs::read_dir(runs) else {
         return;
@@ -61,7 +49,6 @@ fn sweep(runs: &Path) {
         }
         let owned = match File::open(path.join("lock")) {
             Ok(lock) => match try_lock(&lock) {
-                // Holding the lock while deleting keeps a late starter out.
                 Ok(true) => {
                     let _ = fs::remove_dir_all(&path);
                     continue;
@@ -79,13 +66,10 @@ fn sweep(runs: &Path) {
 }
 
 impl RunDir {
-    /// Cleans up after workers that are gone, then creates and locks this
-    /// worker's run directory below `work_dir`.
     pub fn claim(work_dir: &Path) -> io::Result<Self> {
         let runs = work_dir.join("run");
         fs::create_dir_all(&runs)?;
         sweep(&runs);
-        // Set up under a name the sweep skips, locked, then renamed.
         let id = format!("{:016x}", fastrand::u64(..));
         let staging = runs.join(format!("{NEW_PREFIX}{id}"));
         fs::create_dir(&staging)?;

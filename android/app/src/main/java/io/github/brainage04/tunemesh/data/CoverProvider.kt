@@ -9,11 +9,6 @@ import android.os.ParcelFileDescriptor
 import io.github.brainage04.tunemesh.TuneMeshApp
 import java.io.FileNotFoundException
 
-/**
- * Serves cached album art to the media session, notification and lock screen so queue items only carry a URI and covers are extracted
- * lazily. Exported only to holders of MEDIA_CONTENT_CONTROL (System UI), read-only, and only for audio files inside the library: `path`
- * cannot reach other files the app can read.
- */
 class CoverProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 

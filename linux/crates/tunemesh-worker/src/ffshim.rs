@@ -1,21 +1,3 @@
-//! Confines the ffmpeg and ffprobe runs of yt-dlp's postprocessors.
-//!
-//! A downloaded "audio" file can really be an HLS playlist, an ffconcat
-//! script or another format whose demuxer opens further files: a site may
-//! serve `#EXTM3U` with `file:///home/...` entries as `audio/mpeg`. When
-//! ffprobe or ffmpeg then open the download, that demuxer reads local files,
-//! and the result would land in the library and sync to every device.
-//!
-//! yt-dlp therefore gets `--ffmpeg-location <work dir>/ffmpeg-shim`, where
-//! `ffmpeg` and `ffprobe` are symlinks to this executable. Started under
-//! those names, the worker execs the real program with, for every input,
-//! `-format_whitelist` (plain audio, video and image containers only, none
-//! that follow references) and `-protocol_whitelist file`, after checking
-//! that every input is a `file:` path inside the job directory. Only the
-//! options yt-dlp's postprocessing uses are passed on (`OPTIONS`).
-//! `--postprocessor-args` cannot do this: it does not reach the ffprobe
-//! calls.
-
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
@@ -25,10 +7,7 @@ use std::sync::OnceLock;
 use std::{env, fs, io};
 
 fuzz_pub! {
-/// Demuxers ffmpeg may use on files yt-dlp hands it. None of them opens
-/// other files or URLs (`mov` ignores data references unless
-/// `enable_drefs` is set). `ffmetadata` reads the chapter files yt-dlp
-/// writes itself.
+// Symlink shim intercepts ffprobe calls that --postprocessor-args cannot reach, confining demuxers and protocol_whitelist.
 const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,mp3,flac,wav,aac,aiff,mpegts,flv,\
                            ffmetadata,image2,jpeg_pipe,png_pipe,webp_pipe,gif";
 }
@@ -39,7 +18,6 @@ const ENV_ROOT: &str = "TUNEMESH_SHIM_ROOT";
 
 const CONFINE: [&str; 4] = ["-format_whitelist", FORMATS, "-protocol_whitelist", "file"];
 
-/// Which program the process was started as, if it is a shim.
 pub fn invoked_as() -> Option<&'static str> {
     let argv0 = env::args_os().next()?;
     match Path::new(&argv0).file_name()?.as_bytes() {
@@ -49,7 +27,6 @@ pub fn invoked_as() -> Option<&'static str> {
     }
 }
 
-/// `/proc/self/exe` after the binary was replaced (a package upgrade).
 fn strip_deleted(p: PathBuf) -> PathBuf {
     match p.as_os_str().as_bytes().strip_suffix(b" (deleted)") {
         Some(b) => PathBuf::from(OsStr::from_bytes(b)),
@@ -57,8 +34,6 @@ fn strip_deleted(p: PathBuf) -> PathBuf {
     }
 }
 
-/// This executable's path, resolved once (call early, before an upgrade
-/// can replace the file).
 pub fn exe() -> io::Result<&'static Path> {
     static EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
     EXE.get_or_init(|| env::current_exe().ok().map(strip_deleted))
@@ -66,8 +41,6 @@ pub fn exe() -> io::Result<&'static Path> {
         .ok_or_else(|| io::Error::other("cannot find this executable"))
 }
 
-/// Creates `<dir>/ffmpeg-shim/{ffmpeg,ffprobe}` and returns the directory
-/// for `--ffmpeg-location`. A link that already resolves to a file is kept.
 pub fn install(dir: &Path) -> io::Result<PathBuf> {
     let dir = dir.join("ffmpeg-shim");
     fs::create_dir_all(&dir)?;
@@ -82,7 +55,6 @@ pub fn install(dir: &Path) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Environment a yt-dlp command needs for the shim.
 pub fn env(ffmpeg: &Path, ffprobe: &Path, root: &Path) -> [(&'static str, OsString); 3] {
     [
         (ENV_FFMPEG, ffmpeg.into()),
@@ -91,8 +63,6 @@ pub fn env(ffmpeg: &Path, ffprobe: &Path, root: &Path) -> [(&'static str, OsStri
     ]
 }
 
-/// Whether `path` is inside `root`. A path that does not exist yet (an
-/// output) counts by its parent directory.
 fn inside(path: &Path, root: &Path) -> bool {
     if !path.is_absolute() {
         return false;
@@ -106,14 +76,12 @@ fn inside(path: &Path, root: &Path) -> bool {
     resolved.is_ok_and(|p| p.starts_with(root))
 }
 
-/// The path of a `file:` argument (raw bytes, any encoding).
 fn file_path(arg: &OsStr) -> Option<&Path> {
     arg.as_bytes()
         .strip_prefix(b"file:")
         .map(|b| Path::new(OsStr::from_bytes(b)))
 }
 
-/// Requires `arg` to be a `file:` path inside `root`.
 fn check_input(arg: &OsStr, root: &Path) -> Result<(), String> {
     match file_path(arg) {
         Some(p) if inside(p, root) => Ok(()),
@@ -128,15 +96,7 @@ fn check_input(arg: &OsStr, root: &Path) -> Result<(), String> {
     }
 }
 
-/// ffmpeg and ffprobe options the shim passes on: those yt-dlp's
-/// postprocessors, the worker's `--postprocessor-args` and `--self-test`
-/// use, with whether they take a value. Lookup is by name without the
-/// leading `-` and without a `:stream` suffix. Anything else is refused:
-/// many options read or write files (`-attach`, `-filter_script`,
-/// `-passlogfile`, `-progress`, `-/opt` ...), and options such as
-/// `-format_whitelist` would undo the confinement.
 const OPTIONS: &[(&str, bool)] = &[
-    // Global and informational.
     ("y", false),
     ("n", false),
     ("hide_banner", false),
@@ -145,7 +105,6 @@ const OPTIONS: &[(&str, bool)] = &[
     ("bsfs", false),
     ("loglevel", true),
     ("v", true),
-    // Inputs and stream selection.
     ("i", true),
     ("f", true),
     ("pattern_type", true),
@@ -157,7 +116,6 @@ const OPTIONS: &[(&str, bool)] = &[
     ("sn", false),
     ("ss", true),
     ("t", true),
-    // Codecs and filters.
     ("c", true),
     ("codec", true),
     ("acodec", true),
@@ -173,7 +131,6 @@ const OPTIONS: &[(&str, bool)] = &[
     ("vtag", true),
     ("force_key_frames", true),
     ("strict", true),
-    // Metadata and muxing.
     ("metadata", true),
     ("disposition", true),
     ("ignore_unknown", false),
@@ -182,7 +139,6 @@ const OPTIONS: &[(&str, bool)] = &[
     ("movflags", true),
     ("update", true),
     ("attach", true),
-    // ffprobe output.
     ("show_format", false),
     ("show_streams", false),
     ("show_entries", true),
@@ -191,20 +147,12 @@ const OPTIONS: &[(&str, bool)] = &[
     ("of", true),
 ];
 
-/// Options whose value is a file the program opens.
 const FILE_OPTIONS: &[&str] = &["i", "attach"];
 
-/// Filters a `-vf` graph may name: those yt-dlp's postprocessing and the
-/// worker's thumbnail crop use. Others, such as `movie`, `amovie`,
-/// `subtitles` or `ass`, open files of their own.
 const FILTERS: &[&str] = &["crop", "scale", "pad", "format", "setsar"];
 
 const WHITESPACE: &[u8] = b" \n\t\r";
 
-/// ffmpeg's `av_get_token`: from `b[i..]`, skips white space, reads up to a
-/// byte in `term` (outside quotes), unescaping `\x` and `'...'`, and trims
-/// trailing white space that was not escaped or quoted. Returns the token
-/// and where reading stopped.
 fn get_token(b: &[u8], mut i: usize, term: &[u8]) -> (Vec<u8>, usize) {
     while b.get(i).is_some_and(|c| WHITESPACE.contains(c)) {
         i += 1;
@@ -235,8 +183,6 @@ fn get_token(b: &[u8], mut i: usize, term: &[u8]) -> (Vec<u8>, usize) {
     (out, i)
 }
 
-/// Skips link labels (`[in]`) and white space, as ffmpeg's graph parser
-/// does.
 fn skip_labels(b: &[u8], mut i: usize) -> Result<usize, String> {
     loop {
         while b.get(i).is_some_and(|c| WHITESPACE.contains(c)) {
@@ -253,9 +199,7 @@ fn skip_labels(b: &[u8], mut i: usize) -> Result<usize, String> {
     }
 }
 
-/// Checks a `-vf` filter graph the way ffmpeg splits it
-/// (`avfilter_graph_parse2`): every filter must be one of `FILTERS`, and no
-/// filter option may be read from a file (`/option=path`, ffmpeg 7).
+// Validates -vf against avfilter_graph_parse2 rules and rejects /option=path file reads (ffmpeg 7).
 fn check_filters(graph: &OsStr) -> Result<(), String> {
     let b = graph.as_bytes();
     let refuse = |what: String| Err(format!("refusing -vf {}: {what}", graph.to_string_lossy()));
@@ -274,7 +218,6 @@ fn check_filters(graph: &OsStr) -> Result<(), String> {
         if b.get(i) == Some(&b'=') {
             let (args, next) = get_token(b, i + 1, b"[],;");
             i = next;
-            // Options are `key=value` pairs (or bare values) split by `:`.
             let mut j = 0;
             while j < args.len() {
                 let (pair, next) = get_token(&args, j, b":");
@@ -294,26 +237,21 @@ fn check_filters(graph: &OsStr) -> Result<(), String> {
     }
 }
 
-/// The option name of `arg` (`-c:v` -> `c`), if it is an option.
 fn option_name(arg: &OsStr) -> Option<&[u8]> {
     let b = arg.as_bytes().strip_prefix(b"-")?;
     if b.is_empty() {
-        return None; // "-": stdin/stdout
+        return None;
     }
     Some(b.split(|c| *c == b':').next().unwrap_or(b))
 }
 
-/// One argument as ffmpeg and ffprobe read their command line.
 #[derive(Debug, Clone, Copy)]
 enum Arg<'a> {
-    /// An option as given (`-c:v`), its name (`c`) and its value, if it
-    /// takes one.
     Option {
         name: &'static str,
         arg: &'a OsString,
         value: Option<&'a OsString>,
     },
-    /// An output (ffmpeg), the input (ffprobe), or `-`.
     Positional(&'a OsString),
 }
 
@@ -332,11 +270,6 @@ impl Arg<'_> {
     }
 }
 
-/// Splits `args` the way ffmpeg does (an option takes the next argument as
-/// its value whatever it looks like; `-i:x` is `-i`) and checks them:
-/// unknown options are refused, every value of a file-taking option and
-/// every positional argument (outputs, ffprobe's input) must be a `file:`
-/// path inside `root`.
 fn check_args<'a>(args: &'a [OsString], root: &Path) -> Result<Vec<Arg<'a>>, String> {
     let mut out = Vec::with_capacity(args.len());
     let mut it = args.iter();
@@ -382,12 +315,6 @@ fn check_args<'a>(args: &'a [OsString], root: &Path) -> Result<Vec<Arg<'a>>, Str
 }
 
 fuzz_pub! {
-/// The real program's arguments, after `check_args`. ffmpeg gets the
-/// confinement options right before every input option (`-i`, `-i:x`), so
-/// they come after any option the caller gave for that input. ffprobe gets
-/// the caller's options, then the confinement options, then `-i <input>`
-/// (its input is the last argument). A call with no input (`-version`)
-/// passes unchanged.
 fn rewrite(program: &str, args: &[OsString], root: &Path) -> Result<Vec<OsString>, String> {
     let parsed = check_args(args, root)?;
     let positional = parsed
@@ -400,7 +327,7 @@ fn rewrite(program: &str, args: &[OsString], root: &Path) -> Result<Vec<OsString
             return Err("ffprobe takes its input as the last argument, not -i".to_owned());
         }
         if positional == 0 {
-            return Ok(args.to_vec()); // -version
+            return Ok(args.to_vec());
         }
         let Some((Arg::Positional(input), rest)) = parsed.split_last() else {
             return Err("ffprobe takes exactly one input, as the last argument".to_owned());
@@ -426,7 +353,6 @@ fn rewrite(program: &str, args: &[OsString], root: &Path) -> Result<Vec<OsString
 }
 }
 
-/// Runs as the `ffmpeg` or `ffprobe` shim; returns only on error.
 pub fn main(program: &str) -> std::process::ExitCode {
     let real = env::var_os(if program == "ffmpeg" {
         ENV_FFMPEG

@@ -89,7 +89,7 @@ fun HomeScreen(contentPadding: PaddingValues) {
             item { SectionTitle("Recently added") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
-                    // No item keys: a newly synced album must appear at the start instead of the row keeping its scroll anchor.
+                    // Omit LazyRow item keys so newly synced albums appear at index 0 instead of keeping the scroll anchor.
                     items(index.recentlyAdded.take(LibraryIndex.HOME_ROW)) { album ->
                         MediaTile(album.title, album.artist, { viewModel.push(Screen.AlbumDetail(album.key)) }, Modifier.width(160.dp)) {
                             CoverArt(album.tracks.first(), album.title, it, sizeHint = 160.dp)
@@ -159,7 +159,6 @@ private fun PlaylistShortcut(playlist: Playlist, modifier: Modifier) {
     }
 }
 
-/** Liked Songs gets its heart tile; other playlists use the art of their first available track. */
 @Composable
 fun PlaylistArt(
     playlist: Playlist,

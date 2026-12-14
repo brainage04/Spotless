@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Queue entries carry `"<unique id>|<library path>"` as media ID so duplicates stay distinguishable. */
 object QueueItems {
     private val counter = AtomicLong(System.currentTimeMillis())
 
@@ -75,16 +74,7 @@ object QueueItems {
         )
     }
 
-    /**
-     * Rebuilds an item that crossed the session boundary from the library [track] it names, or returns null when it does not name an audio
-     * file inside [root]. The session is exported, so other apps' controllers must not make the player open arbitrary files or URLs, nor
-     * make the app load their metadata (artwork URIs in particular) with its All files access: only the media URI and the queue entry ID
-     * are taken from [item].
-     *
-     * Queue entry IDs must stay unique (the queue screen keys rows by them, undoing shuffle maps them): the controller's ID is kept only
-     * when it is not in [used] (the IDs already queued and those given out earlier in the same batch), else the entry gets a new one. The
-     * ID kept or given is added to [used].
-     */
+    // Rebuild exported MediaSession items strictly from library paths so external controllers cannot open arbitrary URIs.
     fun resolve(
         context: Context,
         item: MediaItem,
@@ -101,7 +91,6 @@ object QueueItems {
         return build(context, root, resolved, id)
     }
 
-    /** [items] with a new ID for every entry whose ID an earlier entry already has (queues saved before IDs were checked). */
     fun withUniqueIds(items: List<StoredItem>): List<StoredItem> {
         val seen = HashSet<String>()
         return items.map { item -> if (seen.add(item.id)) item else item.copy(id = newId()).also { seen += it.id } }
@@ -129,7 +118,6 @@ data class StoredQueue(
     val repeatMode: Int = 0,
 )
 
-/** Per-device playback state in app storage: queue, position, repeat (service) and shuffle (controller). */
 class PlaybackState(context: Context) {
     private val prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -147,7 +135,6 @@ class PlaybackState(context: Context) {
         get() = prefs.getBoolean(KEY_SHUFFLE, false)
         set(value) = prefs.edit().putBoolean(KEY_SHUFFLE, value).apply()
 
-    /** Queue entry IDs in context order, used to undo shuffling. */
     var originalOrder: List<String>
         get() = prefs.getString(KEY_ORIGINAL, null)?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
         set(value) = prefs.edit().putString(KEY_ORIGINAL, json.encodeToString(value)).apply()

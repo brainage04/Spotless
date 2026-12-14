@@ -19,8 +19,7 @@ class TuneMeshApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // The first text layout loads the system font from storage, which took up to 160 ms of the first screen's frame on the
-        // emulator; this loads it while the activity starts.
+        // Preload the system font during startup to avoid a ~160 ms first-frame stall on the emulator.
         Thread({ Paint().measureText("TuneMesh") }, "font-warmup").start()
         repository.start()
     }

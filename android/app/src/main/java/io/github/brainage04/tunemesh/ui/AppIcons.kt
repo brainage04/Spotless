@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** The Material icons TuneMesh uses, as path data (avoids the multi-megabyte extended icon artifact). */
 object AppIcons {
     private fun icon(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(

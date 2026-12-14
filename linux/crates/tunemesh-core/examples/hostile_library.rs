@@ -1,16 +1,3 @@
-//! Generates a hostile library (`tunemesh_core::hostile`) and optionally
-//! checks how a client copes with it:
-//!
-//! ```text
-//! cargo run --release -p tunemesh-core --features hostile --example hostile_library -- \
-//!     <dir> [--small] [--album-tracks N] [--files N] [--statuses N] [--requests N] \
-//!     [--playlists N] [--small-playlists N] [--no-huge] [--check]
-//! ```
-//!
-//! `<dir>` must not exist yet. `--check` then scans it, builds the library,
-//! summarises the playlists and lists the downloads, printing times and the
-//! peak resident memory. The full library takes about 1.2 GB of disk.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
