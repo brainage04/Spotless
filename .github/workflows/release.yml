@@ -210,7 +210,9 @@ jobs:
           name: pkg-deb-x86_64
           path: dist
       - name: Install
-        run: sudo apt-get install -yq ./dist/tunemesh_*.deb
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq ./dist/tunemesh_*.deb
       - name: Run tunemesh-worker as a user service
         run: |
           sudo loginctl enable-linger "$USER"

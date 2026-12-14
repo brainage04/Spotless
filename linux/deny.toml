@@ -14,6 +14,8 @@ all-features = true
 unmaintained = "all"
 yanked = "deny"
 ignore = [
+    # 2026-12-15: https://rustsec.org/advisories/RUSTSEC-2026-0542.html
+    { id = "RUSTSEC-2026-0542", reason = "humantime has no patched release. Replacing it must preserve worker duration and heartbeat parsing." },
     # paste (lofty's macros): unmaintained, no successor; compile-time only.
     { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; only lofty's proc macros use it" },
     # zbus's helper crates (mpris-server): merged back into zbus, which

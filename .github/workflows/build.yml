@@ -147,6 +147,8 @@ jobs:
       # The SDK, the build and the export need more than the runner's free
       # disk: the host's preinstalled toolchains are mounted to be deleted.
       volumes:
+        # SDK updates rename directories across overlay layers (EXDEV in job 151907253183).
+        - flatpak-installation:/var/lib/flatpak
         - /usr/share/dotnet:/host/dotnet
         - /usr/local/lib/android:/host/android
         - /opt/hostedtoolcache:/host/toolcache
