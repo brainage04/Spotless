@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -384,15 +385,18 @@ impl Job<'_> {
                 format!("{} is not a regular file", produced.display()),
             ));
         }
-        let parts: Vec<&str> = rel.iter().filter_map(|c| c.to_str()).collect();
-        let name = *parts
+        // Lossy, so a non-UTF-8 component keeps its level instead of
+        // vanishing and shifting album and artist one place up.
+        let parts: Vec<Cow<'_, str>> = rel.iter().map(|c| c.to_string_lossy()).collect();
+        let name = parts
             .last()
+            .map(|c| &**c)
             .ok_or_else(|| io::Error::other("empty file name"))?;
-        let album = parts.len().checked_sub(2).map_or("Singles", |i| parts[i]);
+        let album = parts.len().checked_sub(2).map_or("Singles", |i| &*parts[i]);
         let artist = parts
             .len()
             .checked_sub(3)
-            .map_or(library::UNKNOWN_ARTIST, |i| parts[i]);
+            .map_or(library::UNKNOWN_ARTIST, |i| &*parts[i]);
         let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
         let id = source_id_from_file_name(name).map(str::to_owned);
         let (title, suffix) = match &id {
@@ -1029,6 +1033,38 @@ pub mod tests {
 
         let produced = produce(work.path(), "Other/Album./T: x [id2].m4a");
         assert_eq!(job.place(&produced).unwrap(), "Other/Album_/T_ x [id2].m4a");
+    }
+
+    /// A non-UTF-8 directory name from yt-dlp (bytes its metadata carried
+    /// through) must not vanish from the path: dropping the component
+    /// shifted album and artist one level, filing the track under
+    /// "Unknown Artist" and its artist's name as the album.
+    #[test]
+    fn place_keeps_levels_of_non_utf8_directories() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let lib = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let ctx = test_ctx(lib.path(), work.path());
+        let mut job = test_job(&ctx, work.path());
+        let produced = work
+            .path()
+            .join(OsString::from_vec(b"Art\xffist".to_vec()))
+            .join("Album")
+            .join("Title [id9].opus");
+        fs::create_dir_all(produced.parent().unwrap()).unwrap();
+        fs::write(&produced, b"x").unwrap();
+        assert_eq!(
+            job.place(&produced).unwrap(),
+            "Art\u{fffd}ist/Album/Title [id9].opus"
+        );
+        assert!(
+            lib.path()
+                .join("Art\u{fffd}ist")
+                .join("Album")
+                .join("Title [id9].opus")
+                .is_file()
+        );
     }
 
     #[test]
