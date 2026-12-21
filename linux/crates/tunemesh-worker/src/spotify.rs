@@ -586,6 +586,9 @@ fn norm(s: &str) -> String {
 
 fn title_score(spotify: &str, candidate: &str) -> i32 {
     let (s, c) = (norm(search_title(spotify)), norm(candidate));
+    if s.is_empty() || c.is_empty() {
+        return 0;
+    }
     let mut score = if s == c {
         3
     } else if c.contains(&s) || s.contains(&c) {
@@ -593,6 +596,7 @@ fn title_score(spotify: &str, candidate: &str) -> i32 {
     } else {
         0
     };
+    let full = norm(spotify);
     for word in [
         "live",
         "remix",
@@ -603,7 +607,7 @@ fn title_score(spotify: &str, candidate: &str) -> i32 {
         "sped up",
         "slowed",
     ] {
-        if c.contains(word) && !norm(spotify).contains(word) {
+        if c.contains(word) && !full.contains(word) {
             score -= 2;
         }
     }
@@ -917,6 +921,13 @@ mod tests {
             title_score("Barracuda", "Barracuda") > title_score("Barracuda", "Barracuda (Live)")
         );
         assert!(title_score("Barracuda (Live)", "Barracuda (Live)") >= 2);
+        // An untitled candidate (or a Spotify track with no title) contains
+        // every string and is contained in every string, so it scored 2 and
+        // outranked titled candidates with no word in common; an empty
+        // title matches nothing.
+        assert_eq!(title_score("Song", ""), 0);
+        assert_eq!(title_score("", "Song"), 0);
+        assert_eq!(title_score("", ""), 0);
         assert_eq!(window(257_800), Some((232, 282)));
         assert_eq!(window(60_000), Some((50, 70)));
         assert_eq!(window(0), None);
