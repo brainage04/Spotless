@@ -102,14 +102,26 @@ pub fn parse_listing(v: &Value, input: &str) -> Listing {
                 .filter(|e| !e.is_null())
                 .filter_map(|e| {
                     let id = str_field(e, "id");
-                    let url = str_field(e, "url")
-                        .or_else(|| str_field(e, "webpage_url"))
+                    let bare_url = str_field(e, "url");
+                    let page_url = str_field(e, "webpage_url");
+                    // A flat entry's `url` is not always a URL (some extractors
+                    // put the bare id or a site-relative path there); only an
+                    // absolute URL can be downloaded, so prefer whichever of
+                    // `url`/`webpage_url` is absolute, then the id construction.
+                    let absolute = |u: &str| u.contains("://");
+                    let url = bare_url
+                        .iter()
+                        .chain(page_url.iter())
+                        .find(|u| absolute(u))
+                        .cloned()
                         .or_else(|| {
                             let ie = str_field(e, "ie_key").unwrap_or_default();
                             id.as_ref()
                                 .filter(|_| ie.starts_with("Youtube"))
                                 .map(|id| format!("https://www.youtube.com/watch?v={id}"))
-                        })?;
+                        })
+                        .or(bare_url)
+                        .or(page_url)?;
                     Some(Item {
                         id,
                         url,
@@ -606,6 +618,28 @@ mod tests {
         ] {
             assert_eq!(youtube_list(url), want, "{url}");
         }
+    }
+
+    /// Some extractors put a bare id or a site-relative path in the flat
+    /// entry's `url`, with the usable address in `webpage_url` (or only
+    /// recoverable from `id` + `ie_key`). The bare value passed the
+    /// downloadability check as the item URL and then failed it, even
+    /// though a usable URL was in the same entry.
+    #[test]
+    fn listing_prefers_a_usable_url() {
+        let pl: Value = serde_json::json!({"_type":"playlist","title":"P","entries":[
+            {"id":"VIDID123","url":"VIDID123","webpage_url":"https://www.youtube.com/watch?v=VIDID123","ie_key":"Youtube"},
+            {"id":"REL","url":"/watch?v=REL","ie_key":"Youtube"},
+            {"id":"BOTH","url":"https://example.com/a","webpage_url":"https://example.com/b","ie_key":"Youtube"}]});
+        let l = parse_listing(&pl, "in");
+        assert_eq!(
+            l.items.iter().map(|i| i.url.as_str()).collect::<Vec<_>>(),
+            vec![
+                "https://www.youtube.com/watch?v=VIDID123",
+                "https://www.youtube.com/watch?v=REL",
+                "https://example.com/a",
+            ]
+        );
     }
 
     #[test]
