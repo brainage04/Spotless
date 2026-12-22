@@ -219,7 +219,10 @@ private fun AddToPlaylistDialog(tracks: List<Track>, viewModel: AppViewModel, on
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(AppIcons.Add, null)
                         }
                         Spacer(Modifier.width(12.dp))

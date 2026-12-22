@@ -66,9 +66,7 @@ private val WarningOnLight = Color(0xFF8A5A00)
 private const val LIGHT_BACKGROUND_LUMINANCE = 0.5f
 
 private val WarningColor: Color
-    @Composable
-    @ReadOnlyComposable
-    get() = if (Background.luminance() > LIGHT_BACKGROUND_LUMINANCE) WarningOnLight else WarningOnDark
+    @Composable @ReadOnlyComposable get() = if (Background.luminance() > LIGHT_BACKGROUND_LUMINANCE) WarningOnLight else WarningOnDark
 
 @Composable
 fun DownloadsScreen(contentPadding: PaddingValues) {
