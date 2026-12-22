@@ -113,6 +113,7 @@ android {
     // JUnit 5 for the Jazzer fuzz tests; the vintage engine runs the JUnit 4 tests.
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
+        unitTests.isIncludeAndroidResources = true
     }
     // The hostile-library generator, shared with the macrobenchmarks in :baselineprofile; its plain-Kotlin files (common/)
     // also serve the JVM unit tests.
@@ -186,6 +187,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
     testImplementation(libs.jazzer.junit)
@@ -199,6 +202,7 @@ dependencies {
     androidTestImplementation(libs.leakcanary.android.instrumentation)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.leakcanary.android)
     baselineProfile(project(":baselineprofile"))
 }
