@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -65,6 +66,7 @@ import io.github.brainage04.tunemesh.library.Playlist
 import io.github.brainage04.tunemesh.library.Track
 import io.github.brainage04.tunemesh.playback.PlayerUiState
 import io.github.brainage04.tunemesh.ui.theme.Accent
+import io.github.brainage04.tunemesh.ui.theme.SurfaceHigh
 import io.github.brainage04.tunemesh.ui.theme.TextSecondary
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -217,7 +219,7 @@ fun TrackRow(
         Column(Modifier.weight(1f)) {
             Text(
                 Limits.shownLine(track.title),
-                color = if (isCurrent) Accent else Color.White,
+                color = if (isCurrent) Accent else MaterialTheme.colorScheme.onBackground,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -287,10 +289,11 @@ fun TrackMenu(track: Track, context: RowContext, expanded: Boolean, onDismiss: (
 }
 
 @Composable
-fun MenuItem(text: String, icon: ImageVector, color: Color = Color.White, onClick: () -> Unit) {
+fun MenuItem(text: String, icon: ImageVector, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    val textColor = color.takeOrElse { MaterialTheme.colorScheme.onBackground }
     DropdownMenuItem(
-        text = { Text(text, color = color) },
-        leadingIcon = { Icon(icon, null, tint = if (color == Color.White) TextSecondary else color) },
+        text = { Text(text, color = textColor) },
+        leadingIcon = { Icon(icon, null, tint = if (color.isUnspecified) TextSecondary else color) },
         onClick = onClick,
     )
 }
@@ -301,18 +304,18 @@ fun UnavailableRow(raw: String, onRemove: (() -> Unit)?) {
         Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF2A2A2A)), contentAlignment = Alignment.Center) {
-            Icon(AppIcons.MusicNote, null, tint = Color(0xFF5A5A5A))
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)).background(SurfaceHigh), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.MusicNote, null, tint = MaterialTheme.colorScheme.outline)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 Limits.shownLine(LibraryFormat.titleFromFileName(raw.substringAfterLast('/'))),
-                color = Color(0xFF6A6A6A),
+                color = MaterialTheme.colorScheme.outline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text("Unavailable on this device", color = Color(0xFF6A6A6A), style = MaterialTheme.typography.bodyMedium)
+            Text("Unavailable on this device", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium)
         }
         if (onRemove != null) IconButton(onClick = onRemove) { Icon(AppIcons.Close, "Remove", tint = TextSecondary) }
     }
@@ -400,7 +403,7 @@ fun DetailHeader(
                 Icon(
                     AppIcons.Shuffle,
                     "Shuffle play",
-                    tint = if (playEnabled) TextSecondary else Color.DarkGray,
+                    tint = if (playEnabled) TextSecondary else MaterialTheme.colorScheme.outlineVariant,
                     modifier = Modifier.size(28.dp),
                 )
             }
