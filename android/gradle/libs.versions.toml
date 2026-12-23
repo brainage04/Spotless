@@ -1,8 +1,10 @@
 [versions]
 aboutLibraries = "15.3.0"
-androidGradlePlugin = "9.0.1"
-baselineProfile = "1.5.0-beta01"
-kotlin = "2.3.20"
+androidGradlePlugin = "9.5.3"
+baselineProfile = "1.5.0"
+# CodeQL scans this repo and supports Kotlin only up to 2.4.2x:
+# https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
+kotlin = "2.4.21"
 androidxActivity = "1.13.0"
 androidxComposeBom = "2026.03.01"
 androidxCore = "1.18.0"
@@ -10,7 +12,7 @@ androidxLifecycle = "2.10.0"
 androidxProfileInstaller = "1.4.1"
 androidxTestExt = "1.3.0"
 androidxTestRunner = "1.7.0"
-benchmark = "1.4.1"
+benchmark = "1.5.0"
 detekt = "2.0.0-alpha.6"
 jazzer = "0.30.0"
 junit = "4.13.2"
