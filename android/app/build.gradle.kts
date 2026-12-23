@@ -154,6 +154,10 @@ aboutLibraries {
     }
 }
 
+// AboutLibraries 15.3.0 caches a licence text as empty until its download ends, so a task that runs beside the export can
+// leave the notice without its text (loadLicenseCached in LicenseUtil.kt).
+tasks.named { it.startsWith("prepareLibraryDefinitions") }.configureEach { mustRunAfter("exportLibraryDefinitions") }
+
 val thirdPartyNotice =
     tasks.register<WriteThirdPartyNotice>("writeThirdPartyNotice") {
         dependsOn("exportLibraryDefinitions")
