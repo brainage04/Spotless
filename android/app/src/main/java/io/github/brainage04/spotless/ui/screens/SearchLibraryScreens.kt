@@ -64,6 +64,8 @@ import io.github.brainage04.spotless.ui.SectionTitle
 import io.github.brainage04.spotless.ui.TrackRow
 import io.github.brainage04.spotless.ui.playlistSubtitle
 import io.github.brainage04.spotless.ui.songCount
+import io.github.brainage04.spotless.ui.theme.LightMode
+import io.github.brainage04.spotless.ui.theme.SurfaceHigh
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +100,7 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
     ClearFocusWhenImeHidden()
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Search")
+        val field = if (LightMode) SurfaceHigh else Color.White
         TextField(
             value = query,
             onValueChange = { query = it },
@@ -111,8 +114,8 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
             shape = RoundedCornerShape(8.dp),
             colors =
                 TextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
+                    focusedContainerColor = field,
+                    unfocusedContainerColor = field,
                     focusedTextColor = Color.Black,
                     unfocusedTextColor = Color.Black,
                     cursorColor = Color.Black,
@@ -247,7 +250,7 @@ fun LibraryScreen(contentPadding: PaddingValues) {
                         colors =
                             FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = Color.Black,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                             ),
                     )
                 }

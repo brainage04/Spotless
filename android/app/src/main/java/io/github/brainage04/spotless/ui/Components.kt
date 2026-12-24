@@ -68,6 +68,7 @@ import io.github.brainage04.spotless.library.Track
 import io.github.brainage04.spotless.playback.PlayerUiState
 import io.github.brainage04.spotless.ui.theme.Accent
 import io.github.brainage04.spotless.ui.theme.AccentContent
+import io.github.brainage04.spotless.ui.theme.LightMode
 import io.github.brainage04.spotless.ui.theme.SurfaceHigh
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 import java.util.Locale
@@ -372,9 +373,9 @@ fun DetailHeader(
     actions: @Composable () -> Unit = {},
 ) {
     val hue = ((seed.hashCode() and 0x7fffffff) % 360).toFloat()
+    val tint = if (LightMode) Color.hsv(hue, 0.25f, 0.95f) else Color.hsv(hue, 0.45f, 0.42f)
     Column(
-        Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.hsv(hue, 0.45f, 0.42f), MaterialTheme.colorScheme.background)))
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(tint, MaterialTheme.colorScheme.background)))
     ) {
         BackBar(onBack = onBack, actions = actions)
         art(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).size(232.dp))

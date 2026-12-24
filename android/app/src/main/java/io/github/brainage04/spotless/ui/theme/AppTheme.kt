@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 
 /** Fills behind black content, in both modes. */
 val Accent = Color(0xFF1ED760)
@@ -18,6 +19,11 @@ private val AccentOnLight = Color(0xFF0B6B2E)
 /** Accent-coloured text and icons on the page: a darker green in light mode, where [Accent] is too pale to read. */
 val AccentContent: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
+
+private const val LIGHT_BACKGROUND_LUMINANCE = 0.5f
+
+val LightMode: Boolean
+    @Composable @ReadOnlyComposable get() = Background.luminance() > LIGHT_BACKGROUND_LUMINANCE
 
 val Background: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background

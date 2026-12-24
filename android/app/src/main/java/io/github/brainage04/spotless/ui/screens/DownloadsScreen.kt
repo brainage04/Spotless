@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,16 +58,15 @@ import io.github.brainage04.spotless.ui.LocalLibrary
 import io.github.brainage04.spotless.ui.ScreenTitle
 import io.github.brainage04.spotless.ui.theme.Accent
 import io.github.brainage04.spotless.ui.theme.AccentContent
-import io.github.brainage04.spotless.ui.theme.Background
+import io.github.brainage04.spotless.ui.theme.LightMode
 import io.github.brainage04.spotless.ui.theme.SurfaceHigh
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 
 private val WarningOnDark = Color(0xFFF5C451)
 private val WarningOnLight = Color(0xFF8A5A00)
-private const val LIGHT_BACKGROUND_LUMINANCE = 0.5f
 
 private val WarningColor: Color
-    @Composable @ReadOnlyComposable get() = if (Background.luminance() > LIGHT_BACKGROUND_LUMINANCE) WarningOnLight else WarningOnDark
+    @Composable @ReadOnlyComposable get() = if (LightMode) WarningOnLight else WarningOnDark
 
 @Composable
 fun DownloadsScreen(contentPadding: PaddingValues) {
