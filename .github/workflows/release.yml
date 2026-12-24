@@ -2,9 +2,9 @@ name: Release
 
 # On a v* tag: builds every package, install-tests each one in a clean
 # environment and in full distribution VMs, and publishes them with SHA256SUMS
-# as a GitHub Release. Pushes and pull requests that touch the packaging, the
+# as a GitHub Release. Pushes and PRs that touch the packaging, the
 # NixOS module or playback run the same builds and tests without publishing.
-# A pull request from this repository is tested by its branch's push run.
+# A PR from this repository is tested by its branch's push run.
 #
 # Android signing: the android-signed job runs only for v* tags, in the GitHub
 # environment `release` (deployment rule: tags matching v* only), which holds

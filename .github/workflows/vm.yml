@@ -9,7 +9,7 @@ name: VM tests
 #
 # Runs on a weekly schedule and by hand; then it builds the packages itself
 # (build.yml). The Release workflow calls it with the packages it built
-# (prebuilt: true) on pushes and pull requests that touch the packaging, the
+# (prebuilt: true) on pushes and PRs that touch the packaging, the
 # NixOS module or playback, and on v* tags, where publishing waits for it.
 on:
   workflow_call:

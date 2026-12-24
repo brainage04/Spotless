@@ -1,7 +1,7 @@
 name: CI for forks
 
-# CI runs on every push, so a pull request from this repository already has its
-# results. A fork's pushes don't run here, so its pull requests do.
+# CI runs on every push, so a PR from this repository already has its
+# results. A fork's pushes don't run here, so its PRs do.
 on: pull_request
 
 permissions:

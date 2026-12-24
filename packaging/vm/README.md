@@ -63,9 +63,9 @@ metadata, `pw-dump`, screenshot, the serial console) end up in
 `.github/workflows/vm.yml` runs one distribution per job, each on its own
 GitHub-hosted runner, with a 30 minute timeout; the NixOS job runs
 `nix build .#checks.x86_64-linux.worker-module`. It runs weekly and by hand
-(optionally on the packages of an earlier run: input `run-id`); those runs
+(optionally on the packages of an earlier run: input `run-id`). Those runs
 build the packages through `build.yml`. The Release workflow calls it with its
-own packages on pushes and pull requests touching `packaging/**`, the
+own packages on pushes and PRs touching `packaging/**`, the
 workflows, `flake.nix`, or the app's `mpv.rs` and `player.rs`, and on `v*`
 tags, where it publishes only when the VM tests pass.
 
