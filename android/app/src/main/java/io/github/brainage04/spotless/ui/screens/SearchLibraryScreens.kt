@@ -100,30 +100,7 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
     ClearFocusWhenImeHidden()
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Search")
-        val field = if (LightMode) SurfaceHigh else Color.White
-        TextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("What do you want to listen to?", color = Color(0xFF535353)) },
-            leadingIcon = { Icon(AppIcons.Search, null, tint = Color.Black) },
-            trailingIcon = {
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(AppIcons.Close, "Clear", tint = Color.Black) }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            shape = RoundedCornerShape(8.dp),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedContainerColor = field,
-                    unfocusedContainerColor = field,
-                    focusedTextColor = Color.Black,
-                    unfocusedTextColor = Color.Black,
-                    cursorColor = Color.Black,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        )
+        SearchField(query, onQueryChange = { query = it })
         if (query.isBlank()) {
             if (index.artists.isEmpty()) return@Column
             Text(
@@ -207,6 +184,34 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
             }
         }
     }
+}
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    val field = if (LightMode) SurfaceHigh else Color.White
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text("What do you want to listen to?", color = Color(0xFF535353)) },
+        leadingIcon = { Icon(AppIcons.Search, null, tint = Color.Black) },
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) { Icon(AppIcons.Close, "Clear", tint = Color.Black) }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        shape = RoundedCornerShape(8.dp),
+        colors =
+            TextFieldDefaults.colors(
+                focusedContainerColor = field,
+                unfocusedContainerColor = field,
+                focusedTextColor = Color.Black,
+                unfocusedTextColor = Color.Black,
+                cursorColor = Color.Black,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    )
 }
 
 private class SearchResults(
