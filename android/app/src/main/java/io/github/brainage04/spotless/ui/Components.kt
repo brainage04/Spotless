@@ -374,9 +374,7 @@ fun DetailHeader(
 ) {
     val hue = ((seed.hashCode() and 0x7fffffff) % 360).toFloat()
     val tint = if (LightMode) Color.hsv(hue, 0.25f, 0.95f) else Color.hsv(hue, 0.45f, 0.42f)
-    Column(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(tint, MaterialTheme.colorScheme.background)))
-    ) {
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(tint, MaterialTheme.colorScheme.background)))) {
         BackBar(onBack = onBack, actions = actions)
         art(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).size(232.dp))
         Spacer(Modifier.height(20.dp))

@@ -30,7 +30,10 @@ pub enum State {
     /// No `spotless-worker` next to the app or on `PATH`.
     Missing,
     Running,
-    Restarting { at: Instant, reason: String },
+    Restarting {
+        at: Instant,
+        reason: String,
+    },
     Failed(String),
 }
 
