@@ -58,11 +58,11 @@ val signing =
 fun signingFile(key: String): File? = signing?.getProperty(key)?.let { rootProject.file(".signing/$it") }
 
 android {
-    namespace = "io.github.brainage04.tunemesh"
+    namespace = "io.github.brainage04.spotless"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.brainage04.tunemesh"
+        applicationId = "io.github.brainage04.spotless"
         minSdk = 30
         targetSdk = 36
         versionCode = appVersionCode
@@ -70,7 +70,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The hostile-library stress test (@Stress) runs only with -Pstress, then alone; see AGENTS.md.
-        val stress = "io.github.brainage04.tunemesh.Stress"
+        val stress = "io.github.brainage04.spotless.Stress"
         testInstrumentationRunnerArguments[if (providers.gradleProperty("stress").isPresent) "annotation" else "notAnnotation"] = stress
     }
 
@@ -113,6 +113,10 @@ android {
     // JUnit 5 for the Jazzer fuzz tests; the vintage engine runs the JUnit 4 tests.
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
+        unitTests.isIncludeAndroidResources = true
+        // The stress test generates its library in one test and uses it in the next; the orchestrator runs each test in a process of its
+        // own, so the app is measured without the generator's garbage and writes (HostileLibraryTest).
+        if (providers.gradleProperty("stress").isPresent) execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
     // The hostile-library generator, shared with the macrobenchmarks in :baselineprofile; its plain-Kotlin files (common/)
     // also serve the JVM unit tests.
@@ -190,6 +194,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
     testImplementation(libs.jazzer.junit)
@@ -201,8 +207,10 @@ dependencies {
     // Every instrumented test class has DetectLeaksAfterTestSuccess: a test fails when an activity, service or view model it
     // destroyed is still reachable afterwards.
     androidTestImplementation(libs.leakcanary.android.instrumentation)
+    androidTestUtil(libs.androidx.test.orchestrator)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.leakcanary.android)
     baselineProfile(project(":baselineprofile"))
 }
@@ -230,7 +238,7 @@ val fuzzTasks = fuzzTargets.flatMap { (testClass, methods) ->
             testClassesDirs = unitTests.testClassesDirs
             classpath = unitTests.classpath
             useJUnitPlatform()
-            filter.includeTestsMatching("io.github.brainage04.tunemesh.$testClass.$method")
+            filter.includeTestsMatching("io.github.brainage04.spotless.$testClass.$method")
             environment("JAZZER_FUZZ", "1")
             systemProperty("jazzer.max_duration", "${fuzzSeconds.get()}s")
             outputs.upToDateWhen { false }
@@ -374,10 +382,10 @@ abstract class WriteThirdPartyNotice : DefaultTask() {
         val libraries = (json["libraries"] as List<Map<String, Any?>>).sortedBy { it["uniqueId"] as String }
         val licenses = json["licenses"] as Map<String, Map<String, Any?>>
         val text = buildString {
-            appendLine("Third-party software in TuneMesh for Android")
+            appendLine("Third-party software in Spotless for Android")
             appendLine("============================================")
             appendLine()
-            appendLine("TuneMesh is MIT licensed. The app includes the libraries below, each under")
+            appendLine("Spotless is MIT licensed. The app includes the libraries below, each under")
             appendLine("the licence named; the full licence texts follow the list.")
             appendLine()
             for (library in libraries) {

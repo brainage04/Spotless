@@ -1735,6 +1735,62 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9395f0f0eee849a9b707b2f06bb92a6a422090e2123bb2ef8e87a0e61892a8e"
 
 [[package]]
+name = "spotless"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "fastrand",
+ "glib-build-tools",
+ "glib-unix",
+ "gtk4",
+ "image",
+ "libadwaita",
+ "libc",
+ "mpris-server",
+ "notify",
+ "qrcode",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "spotless-core",
+ "toml",
+ "ureq",
+]
+
+[[package]]
+name = "spotless-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "humantime",
+ "lofty",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "spotless-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastrand",
+ "flate2",
+ "humantime",
+ "libc",
+ "lofty",
+ "serde",
+ "serde_json",
+ "sha2",
+ "spotless-core",
+ "tempfile",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1961,62 +2017,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "tunemesh"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "fastrand",
- "glib-build-tools",
- "glib-unix",
- "gtk4",
- "image",
- "libadwaita",
- "libc",
- "mpris-server",
- "notify",
- "qrcode",
- "roxmltree",
- "serde",
- "serde_json",
- "toml",
- "tunemesh-core",
- "ureq",
-]
-
-[[package]]
-name = "tunemesh-core"
-version = "0.1.0"
-dependencies = [
- "fastrand",
- "humantime",
- "lofty",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-normalization",
-]
-
-[[package]]
-name = "tunemesh-worker"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "fastrand",
- "flate2",
- "humantime",
- "libc",
- "lofty",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "toml",
- "tunemesh-core",
- "ureq",
 ]
 
 [[package]]
