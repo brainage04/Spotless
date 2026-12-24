@@ -314,11 +314,11 @@ fun UnavailableRow(raw: String, onRemove: (() -> Unit)?) {
         Column(Modifier.weight(1f)) {
             Text(
                 Limits.shownLine(LibraryFormat.titleFromFileName(raw.substringAfterLast('/'))),
-                color = MaterialTheme.colorScheme.outline,
+                color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text("Unavailable on this device", color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium)
+            Text("Unavailable on this device", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
         }
         if (onRemove != null) IconButton(onClick = onRemove) { Icon(AppIcons.Close, "Remove", tint = TextSecondary) }
     }

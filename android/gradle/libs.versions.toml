@@ -2,9 +2,7 @@
 aboutLibraries = "15.3.0"
 androidGradlePlugin = "9.5.3"
 baselineProfile = "1.5.0"
-# CodeQL scans this repo and supports Kotlin only up to 2.4.2x:
-# https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 androidxActivity = "1.13.0"
 androidxComposeBom = "2026.03.01"
 androidxCore = "1.18.0"
