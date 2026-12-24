@@ -1,8 +1,3 @@
-//! Runs a downloader process, streaming its output lines, and kills its
-//! whole process group when the request is cancelled, the worker stops, the
-//! run exceeds its wall-clock limit or a check (such as the size of the
-//! scratch directory) fails.
-
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus, Stdio};
@@ -15,14 +10,10 @@ pub enum Stream {
     Err,
 }
 
-/// Why a run was stopped before it ended by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
-    /// The request file was deleted.
     Cancelled,
-    /// The worker is shutting down or handing over to another device.
     Interrupted,
-    /// A limit was hit; the text says which.
     Limit(String),
 }
 
@@ -33,12 +24,10 @@ pub enum End {
 
 pub struct Outcome {
     pub end: End,
-    /// The last stderr lines, oldest first.
     pub stderr_tail: Vec<String>,
 }
 
 impl Outcome {
-    /// The most useful error line: the last `ERROR:` line, else the last line.
     pub fn error_message(&self) -> String {
         if let End::Stopped(Stop::Limit(why)) = &self.end {
             return why.clone();
@@ -53,7 +42,6 @@ impl Outcome {
             Some(l) => {
                 let l = l.trim();
                 let l = l.strip_prefix("ERROR:").unwrap_or(l).trim();
-                // yt-dlp appends Python exception reprs; they add nothing for a person.
                 let l = l.split(" (caused by ").next().unwrap_or(l);
                 l.to_owned()
             }
@@ -71,7 +59,6 @@ fn pump(
     tx: mpsc::Sender<(Stream, String)>,
 ) {
     thread::spawn(move || {
-        // Lines are capped so a child cannot make the worker buffer without bound.
         let mut reader = BufReader::new(stream);
         loop {
             let mut line = Vec::new();
@@ -96,9 +83,6 @@ fn signal_group(pid: u32, signal: i32) {
     }
 }
 
-/// Runs `cmd` for at most `timeout`, calling `on_line` for every output
-/// line and `check` about twice a second; when `check` returns a reason, or
-/// time runs out, the process group gets SIGTERM, then SIGKILL 5 s later.
 pub fn run(
     cmd: &mut Command,
     timeout: Duration,
@@ -130,9 +114,6 @@ pub fn run(
     let mut kill_at: Option<Instant> = None;
     let mut output_open = true;
     let mut exited = None;
-    // Runs until the process has exited and its output is closed; the time
-    // limit, `check` and the SIGTERM-to-SIGKILL escalation apply the whole
-    // time, also when the process closes its output early.
     while output_open || exited.is_none() {
         if output_open {
             match rx.recv_timeout(Duration::from_millis(250)) {
@@ -178,7 +159,7 @@ pub fn run(
         }
     }
     let status = child.wait()?;
-    // Grandchildren (ffmpeg) that outlived yt-dlp go too.
+    // Kill the process group so grandchildren (ffmpeg) that outlive yt-dlp exit too.
     if stopped.is_some() {
         signal_group(pid, libc::SIGKILL);
     }

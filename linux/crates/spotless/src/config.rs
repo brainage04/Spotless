@@ -31,8 +31,7 @@ pub fn default_library() -> PathBuf {
     real_home().join("Music").join("Spotless")
 }
 
-/// The user's home folder. Snap points `$HOME` at a per-snap folder and
-/// keeps the real one in `$SNAP_REAL_HOME`.
+// Snap redirects $HOME to a snap directory and keeps the real home in $SNAP_REAL_HOME.
 pub fn real_home() -> PathBuf {
     std::env::var_os("SNAP_REAL_HOME")
         .map(PathBuf::from)
@@ -44,7 +43,6 @@ pub fn config_file() -> PathBuf {
     config_base().join("spotless").join("config.toml")
 }
 
-/// Per-device state (queue, position, volume): never inside the library.
 pub fn state_dir() -> PathBuf {
     state_base().join("spotless")
 }
@@ -93,12 +91,10 @@ fn cache_base() -> PathBuf {
     test_home().join("cache")
 }
 
-/// Where the built-in downloader assembles downloads (contract: created 0700).
 pub fn worker_dir() -> PathBuf {
     cache_dir().join("worker")
 }
 
-/// Expands a leading `~/` to the real home folder.
 pub fn expand_home(path: &str) -> PathBuf {
     match path.strip_prefix("~/") {
         Some(rest) => real_home().join(rest),

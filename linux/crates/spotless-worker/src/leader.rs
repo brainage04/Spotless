@@ -43,7 +43,6 @@ struct State {
     me: WorkerInfo,
     active: bool,
     last_beat: Option<Instant>,
-    /// Device last reported as the downloader, to log changes only.
     waiting_for: Option<String>,
     lost: Lost,
 }
@@ -69,7 +68,6 @@ impl State {
         other.instance == self.me.instance
     }
 
-    /// Whether `other` (fresh) keeps this worker from downloading.
     fn blocks(&self, other: &WorkerInfo) -> bool {
         if self.is_me(other) || !other.is_fresh() {
             return false;
@@ -87,8 +85,6 @@ impl State {
         self.last_beat = Some(Instant::now());
     }
 
-    /// Heartbeat while active: yields when another worker's beat is in the
-    /// file.
     fn beat(&mut self) {
         if let Some(other) = worker::read(&self.root)
             && self.blocks(&other)
@@ -139,8 +135,6 @@ impl Leader {
         leader
     }
 
-    /// One heartbeat-thread step: beats when due, never after a stop was
-    /// requested or the role released.
     fn tick(&self) {
         let mut s = self.lock();
         if !signals::stop_requested()
@@ -185,10 +179,8 @@ impl Leader {
         true
     }
 
-    /// On exit: removes `worker.json` if it is still ours.
     pub fn release(&self) {
         let mut s = self.lock();
-        // The heartbeat thread must not write the file again.
         s.active = false;
         if worker::read(&s.root).is_some_and(|w| s.is_me(&w)) {
             let _ = worker::remove(&s.root);

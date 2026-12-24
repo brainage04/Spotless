@@ -1,5 +1,3 @@
-//! Downloads: write request files for the worker and show their status.
-
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
@@ -15,23 +13,17 @@ use crate::downloader;
 use crate::ui::widgets::{self, label, plural, section_title};
 
 thread_local! {
-    /// The request list of the Downloads page currently shown, if any.
     static LIST: RefCell<Weak<ListState>> = const { RefCell::new(Weak::new()) };
-    /// Downloader status lines on screen (Downloads page, Settings).
     static STATUS: RefCell<Vec<(Weak<App>, glib::WeakRef<gtk::Label>)>> = const { RefCell::new(Vec::new()) };
     static STATUS_TIMER: Cell<bool> = const { Cell::new(false) };
 }
 
 struct ListState {
     app: Weak<App>,
-    /// Weak: the container keeps this state, not the other way round.
     container: glib::WeakRef<gtk::Box>,
-    /// Request and status files are read on a thread, one load at a time.
     loading: Cell<bool>,
     again: Cell<bool>,
-    /// The rows on screen with their widgets, newest first.
     shown: RefCell<Vec<(Row, gtk::Widget)>>,
-    /// Bumped by every `show`; a fill still running for an older one stops.
     fill: Cell<u64>,
     /// The page was left: its rows are being taken away.
     closed: Cell<bool>,
@@ -69,8 +61,6 @@ fn apply_status(app: &App, l: &gtk::Label) {
     });
 }
 
-/// A line saying which device downloads and how this device's downloader is
-/// doing; it updates itself while shown.
 pub fn status_label(app: &Rc<App>) -> gtk::Label {
     let l = gtk::Label::builder()
         .xalign(0.0)
@@ -80,7 +70,6 @@ pub fn status_label(app: &Rc<App>) -> gtk::Label {
         .build();
     apply_status(app, &l);
     STATUS.with(|s| s.borrow_mut().push((Rc::downgrade(app), l.downgrade())));
-    // Heartbeats age and restarts count down without any file changing.
     if !STATUS_TIMER.with(|t| t.replace(true)) {
         glib::timeout_add_seconds_local(5, || {
             refresh_status();
@@ -94,7 +83,6 @@ pub fn status_label(app: &Rc<App>) -> gtk::Label {
     l
 }
 
-/// Updates every downloader status line on screen.
 pub fn refresh_status() {
     let live: Vec<(Rc<App>, gtk::Label)> = STATUS.with(|s| {
         let mut v = s.borrow_mut();
@@ -108,15 +96,11 @@ pub fn refresh_status() {
     }
 }
 
-// ---- pasted input ------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A playlist: saved as a Spotless playlist by default.
     Playlist,
-    /// An album: it shows up as an album anyway.
     Album,
-    /// One track, or search text.
     Single,
 }
 
@@ -127,10 +111,6 @@ fn query_param<'a>(url: &'a str, name: &str) -> Option<&'a str> {
         .find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))
 }
 
-/// What a pasted line is (Spotify and YouTube / YouTube Music URLs; other
-/// input counts as a single item). Same rule as the worker and the Android
-/// app (contract: "YouTube links"): any `list=` makes a YouTube link a
-/// playlist, even with a video in it, except auto-generated mixes (`RD…`).
 pub fn classify(line: &str) -> Kind {
     let lower = line.trim().to_ascii_lowercase();
     let Some(rest) = lower
@@ -147,7 +127,6 @@ pub fn classify(line: &str) -> Kind {
     let host = host.strip_prefix("m.").unwrap_or(host);
     match host {
         "open.spotify.com" => {
-            // `/intl-de/playlist/…` and `/playlist/…`
             let mut parts = path.split(['/', '?']).filter(|p| !p.is_empty());
             let first = parts.next().unwrap_or("");
             let kind = if first.starts_with("intl-") {
@@ -166,11 +145,8 @@ pub fn classify(line: &str) -> Kind {
                 return Kind::Album;
             }
             match query_param(line.trim(), "list") {
-                // YouTube Music albums are playlists with this prefix.
                 Some(id) if id.starts_with("OLAK5uy_") => Kind::Album,
-                // YouTube Music's editorial playlists are fixed lists.
                 Some(id) if id.starts_with("RDCLAK5uy_") => Kind::Playlist,
-                // Other RD lists are endless mixes generated for one video.
                 Some(id) if id.starts_with("RD") => Kind::Single,
                 Some(id) if !id.is_empty() => Kind::Playlist,
                 _ => Kind::Single,
@@ -180,9 +156,6 @@ pub fn classify(line: &str) -> Kind {
     }
 }
 
-/// Request ids for one paste, in pasted order. Ids sort by their
-/// millisecond prefix (contract: "Download requests"), so each id gets a
-/// later millisecond than the one before instead of waiting for the clock.
 struct OrderedIds {
     last: u128,
 }
@@ -201,7 +174,6 @@ impl OrderedIds {
     }
 }
 
-/// The non-empty, trimmed lines of a paste, without duplicates.
 pub fn input_lines(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -212,8 +184,6 @@ pub fn input_lines(text: &str) -> Vec<String> {
     out
 }
 
-// ---- request list ----------------------------------------------------------------
-
 fn fmt_time(rfc3339: &str) -> String {
     glib::DateTime::from_iso8601(rfc3339, None)
         .ok()
@@ -223,9 +193,6 @@ fn fmt_time(rfc3339: &str) -> String {
         .unwrap_or_default()
 }
 
-/// One download as listed: core's cut projection of its request and
-/// status, which keeps counts rather than the status's lists. Opening a
-/// list (warnings, failures) or playing the songs reads that one status.
 #[derive(Clone, PartialEq)]
 struct Row {
     id: String,
@@ -233,8 +200,6 @@ struct Row {
     status: Option<StatusRow>,
 }
 
-/// The newest requests with their status (at most `MAX_LISTED_REQUESTS`,
-/// cut by core to what a list shows), and how many there are in all.
 fn load_rows(root: &std::path::Path) -> (Vec<Row>, usize) {
     let (recent, total) = request::recent(root);
     let rows = recent
@@ -354,11 +319,9 @@ impl ListState {
             i += 1;
         }
         if i < f.rows.len() {
-            // The next pass waits for the next frame: idle passes ran several
-            // times between frames, and the frame then measured all the rows
-            // they had added (over 100 ms on the first visit, shaping text).
             let me = self.clone();
             let next = Cell::new(Some((app, f)));
+            // Yield between frames rather than idle passes so GTK does not measure 200 rows in one >100 ms frame.
             container.add_tick_callback(move |_, _| {
                 if let Some((app, f)) = next.take() {
                     me.fill_rows(app, f, i, fill);
@@ -367,7 +330,6 @@ impl ListState {
             });
             return;
         }
-        // Done: drop what is no longer listed (and the old footer).
         let placed: HashSet<gtk::Widget> =
             f.placed.borrow().iter().map(|(_, w)| w.clone()).collect();
         let mut child = container.first_child();
@@ -397,17 +359,13 @@ impl ListState {
 /// that also builds the page and lays it out still took about 18 ms.
 const PASS_BUDGET: std::time::Duration = std::time::Duration::from_millis(4);
 
-/// A `show` in progress.
 struct Fill {
     rows: Vec<Row>,
     total: usize,
-    /// Widgets shown before, by request id, until reused or dropped.
     old: RefCell<HashMap<String, (Row, gtk::Widget)>>,
-    /// Rows placed so far, in order.
     placed: RefCell<Vec<(Row, gtk::Widget)>>,
 }
 
-/// "3 of 12 songs" once the worker knows how many items a request has.
 fn count_text(s: &StatusRow) -> Option<String> {
     let total = s.items_total.filter(|t| *t > 1)?;
     Some(format!(
@@ -416,7 +374,6 @@ fn count_text(s: &StatusRow) -> Option<String> {
     ))
 }
 
-/// Overall progress: finished items plus the current item's progress.
 fn fraction(s: &StatusRow) -> Option<f64> {
     match (s.items_total.filter(|t| *t > 1), s.progress) {
         (Some(total), p) => Some(
@@ -427,7 +384,6 @@ fn fraction(s: &StatusRow) -> Option<f64> {
 }
 
 fn state_text(row: &Row, pending: bool) -> (String, &'static str) {
-    // The worker gives a request its status when it scans the queue.
     let Some(s) = &row.status else {
         return ("Waiting".to_owned(), "waiting");
     };
@@ -460,8 +416,6 @@ fn state_text(row: &Row, pending: bool) -> (String, &'static str) {
     }
 }
 
-/// Lines read from one status file when the user opens its list: the
-/// list keeps only counts.
 fn status_lines(
     root: &std::path::Path,
     id: &str,
@@ -473,7 +427,6 @@ fn status_lines(
     }
 }
 
-/// Up to `MAX_SHOWN_ROWS` lines, then "…and N more".
 fn shown_lines(items: impl ExactSizeIterator<Item = String>) -> Vec<String> {
     let n = items.len();
     let mut lines: Vec<String> = items.take(limits::MAX_SHOWN_ROWS).collect();
@@ -548,8 +501,6 @@ fn request_row(app: &Rc<App>, row: Row) -> gtk::Widget {
 
     let final_state = row.status.as_ref().is_some_and(|s| s.state.is_final());
     if final_state {
-        // The list keeps only the number of songs: they are read when
-        // the user plays them.
         if row.status.as_ref().is_some_and(|s| s.track_count.get() > 0) {
             let play = gtk::Button::builder()
                 .icon_name("media-playback-start-symbolic")
@@ -617,7 +568,6 @@ fn request_row(app: &Rc<App>, row: Row) -> gtk::Widget {
             }
             b.append(&bar);
         }
-        // The final message repeats the warnings, which are listed below.
         if let Some(m) = s
             .message
             .as_ref()
@@ -638,10 +588,6 @@ fn request_row(app: &Rc<App>, row: Row) -> gtk::Widget {
                 ));
             }
         }
-        // Warnings and failures can run to hundreds per request: the list
-        // keeps the first warnings, shown at once, and counts the rest and
-        // the failures, which are read from the status file when their
-        // expander is opened.
         for w in s.warnings.iter() {
             b.append(&detail_text(w, "tm-warning"));
         }
@@ -684,7 +630,6 @@ fn request_row(app: &Rc<App>, row: Row) -> gtk::Widget {
     b.upcast()
 }
 
-/// A wrapped, selectable line of request detail.
 fn small_text(text: &str, class: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(limits::clip_text(text))
@@ -696,9 +641,6 @@ fn small_text(text: &str, class: &str) -> gtk::Label {
         .build()
 }
 
-/// Whether `text` is more than one short line. Laying out a 2,000
-/// character paragraph costs about 0.1 s, so with up to 200 requests on the
-/// page only short text wraps in the list; long text shows its first line.
 fn is_long(text: &str) -> bool {
     text.contains('\n') || text.chars().nth(limits::MAX_LINE_CHARS).is_some()
 }
@@ -729,7 +671,6 @@ fn detail_text(text: &str, class: &str) -> gtk::Label {
         .build()
 }
 
-/// An expander whose lines are made the first time it is opened.
 fn lazy_expander(
     title: &str,
     lines: impl Fn() -> Vec<String> + 'static,
@@ -756,8 +697,6 @@ fn lazy_expander(
     });
     exp
 }
-
-// ---- the page -------------------------------------------------------------------
 
 pub fn page(app: &Rc<App>) -> Page {
     let b = gtk::Box::builder()
@@ -868,8 +807,6 @@ pub fn page(app: &Rc<App>) -> Page {
     card.append(&options);
     b.append(&card);
 
-    // The switch follows the input (on when a playlist link is pasted) until
-    // the user flips it.
     let user_set = Rc::new(Cell::new(false));
     let auto = Rc::new(Cell::new(false));
     let (u, au) = (user_set.clone(), auto.clone());
@@ -911,9 +848,6 @@ pub fn page(app: &Rc<App>) -> Page {
         }
     });
 
-    // Weak: the text view's own key controller runs this, so a strong
-    // reference would keep the view and the whole form alive after the page
-    // is gone.
     let submit = {
         let (a, view, dropdown, switch, choices) = (
             app.clone(),
@@ -948,14 +882,10 @@ pub fn page(app: &Rc<App>) -> Page {
                     (line, req)
                 })
                 .collect();
-            // Each write is synced to disk: a long paste takes a while, so it
-            // runs off the GTK thread while the box shows what is going on.
             view.set_sensitive(false);
             let (a, view) = (a.clone(), view.clone());
             glib::spawn_future_local(async move {
                 let failed = gio::spawn_blocking(move || {
-                    // The lines as typed (a request holds its input cut to
-                    // the limit), and the first error.
                     let mut failed: Vec<String> = Vec::new();
                     let mut first_error = None;
                     let total = requests.len();
@@ -983,7 +913,6 @@ pub fn page(app: &Rc<App>) -> Page {
                         ));
                     }
                     Ok((_, failed, e)) => {
-                        // Keep what failed in the box so it can be retried.
                         buf.set_text(&failed.join("\n"));
                         let why = e.map(|e| e.to_string()).unwrap_or_default();
                         a.toast(&format!(
@@ -1023,8 +952,6 @@ pub fn page(app: &Rc<App>) -> Page {
         .build();
     let a = app.clone();
     clear.connect_clicked(move |button| {
-        // Reads every orphan status file (up to 1 MiB each): off the GTK
-        // thread, with the button off meanwhile.
         button.set_sensitive(false);
         let (a, button) = (a.clone(), button.downgrade());
         let root = a.store.root();

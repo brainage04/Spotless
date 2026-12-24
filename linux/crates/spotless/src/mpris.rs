@@ -22,7 +22,6 @@ fn track_id(path: &str) -> TrackId {
     .unwrap_or(TrackId::NO_TRACK)
 }
 
-/// Text for other apps (desktop shells show it): cut to the display limit.
 fn clip(s: &str) -> String {
     spotless_core::limits::clip_line(s).into_owned()
 }
@@ -98,16 +97,13 @@ fn loop_status(r: Repeat) -> LoopStatus {
     }
 }
 
-/// Registers the MPRIS service and keeps it in sync with the player.
 pub fn start(app: &Rc<App>) {
     let app = app.clone();
     glib::spawn_future_local(async move {
         let built = MprisPlayer::builder("spotless")
             .identity("Spotless")
             .desktop_entry(APP_ID)
-            // No URI schemes or MIME types: OpenUri is not supported (the
-            // app only plays files of its library), and MPRIS clients read
-            // empty lists as "do not call OpenUri".
+            // Empty URI schemes and MIME lists tell MPRIS clients not to call OpenUri.
             .can_raise(true)
             .can_quit(true)
             .can_play(true)

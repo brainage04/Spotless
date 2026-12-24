@@ -22,14 +22,11 @@ pub use library::{CoverSource, Library, Track};
 pub use playlist::{LIKED_SONGS, Playlist, PlaylistEntry};
 pub use request::{Request, RequestState, Status};
 
-/// Directory below the root holding playlists.
 pub const PLAYLISTS_DIR: &str = "Playlists";
 /// Directory below the root holding requests and status files (part of the
 /// library format, `docs/library-format.md`).
 pub const STATE_DIR: &str = ".spotless";
 
-/// RFC 3339 UTC timestamp with second precision, as used in requests and
-/// status files.
 pub fn now_rfc3339() -> String {
     humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string()
 }

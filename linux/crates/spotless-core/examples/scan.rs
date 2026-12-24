@@ -1,8 +1,3 @@
-//! Prints the tracks `library::scan` finds below a directory, one path per
-//! line. Built with the release profile it checks that a file the tag
-//! reader panics on does not end the process
-//! (`cargo run --release --example scan -- <dir>`).
-
 use std::collections::HashMap;
 
 fn main() {

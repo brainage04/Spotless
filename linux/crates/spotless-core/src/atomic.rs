@@ -12,12 +12,10 @@ use std::path::{Path, PathBuf};
 /// Prefix of every temporary file Spotless writes (ignored by `.stignore`).
 pub const TMP_PREFIX: &str = ".~spotless-";
 
-/// A fresh temporary path in `dir`.
 pub fn temp_path_in(dir: &Path) -> PathBuf {
     dir.join(format!("{TMP_PREFIX}{:08x}.tmp", fastrand::u32(..)))
 }
 
-/// Atomically replaces `target` with `contents`, creating parent directories.
 pub fn write(target: &Path, contents: &[u8]) -> io::Result<()> {
     let dir = target
         .parent()

@@ -19,13 +19,9 @@ use crate::config;
 
 pub const WORKER_BIN: &str = "spotless-worker";
 
-/// The worker exits with 2 when it refuses its arguments or configuration;
-/// restarting cannot help then.
 const EXIT_USAGE: i32 = 2;
-/// A run at least this long resets the restart delay.
 const HEALTHY_RUN: Duration = Duration::from_secs(60);
 const MAX_DELAY_SECS: u64 = 60;
-/// How long a stopped worker gets before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,12 +30,7 @@ pub enum State {
     /// No `spotless-worker` next to the app or on `PATH`.
     Missing,
     Running,
-    /// It exited unexpectedly; the next start is due at `at`.
-    Restarting {
-        at: Instant,
-        reason: String,
-    },
-    /// It refused to run (bad arguments or configuration); not restarted.
+    Restarting { at: Instant, reason: String },
     Failed(String),
 }
 
@@ -50,9 +41,7 @@ pub struct Downloader {
     root: RefCell<PathBuf>,
     enabled: Cell<bool>,
     pid: Cell<Option<i32>>,
-    /// Set while a stop requested by the app is in progress.
     stopping: Cell<bool>,
-    /// Start again once the current process has exited (library changed).
     restart_when_stopped: Cell<bool>,
     started: Cell<Option<Instant>>,
     failures: Cell<u32>,
@@ -62,7 +51,6 @@ pub struct Downloader {
     listeners: RefCell<Vec<Listener>>,
 }
 
-/// The worker binary: next to this executable, else on `PATH`.
 pub fn find_worker() -> Option<PathBuf> {
     let beside = std::env::current_exe()
         .ok()
@@ -77,7 +65,6 @@ fn is_executable(p: &Path) -> bool {
     std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// Creates the work directory with mode 0700 (and tightens an existing one).
 fn prepare_work_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -138,7 +125,6 @@ impl Downloader {
         }
     }
 
-    /// Points the worker at another library folder.
     pub fn set_root(&self, root: PathBuf) {
         *self.root.borrow_mut() = root;
         if self.pid.get().is_some() {
@@ -204,7 +190,6 @@ impl Downloader {
                 .name("worker-log".into())
                 .spawn(move || {
                     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                        // The worker prefixes its own lines.
                         eprintln!("{line}");
                         if !line.trim().is_empty() {
                             *last.lock().unwrap() = line;
@@ -212,13 +197,13 @@ impl Downloader {
                     }
                 });
         }
-        // The child watch reaps the process; `child` must not wait for it.
         drop(child);
         self.pid.set(Some(pid));
         self.stopping.set(false);
         self.started.set(Some(Instant::now()));
         self.last_line.lock().unwrap().clear();
         let weak = self.me.clone();
+        // The GLib child watch reaps the process, so Child must not wait on it.
         glib::child_watch_add_local(glib::Pid(pid), move |_, status| {
             if let Some(d) = weak.upgrade() {
                 d.on_exit(pid, status);
@@ -290,8 +275,6 @@ impl Downloader {
         });
     }
 
-    /// Asks the worker to stop (SIGTERM); kills it if it is still there
-    /// after a grace period. Returns at once.
     pub fn stop(&self) {
         if let Some(id) = self.retry.borrow_mut().take() {
             id.remove();
@@ -311,7 +294,6 @@ impl Downloader {
         });
     }
 
-    /// Stops the worker and waits for it to exit (used when quitting).
     pub fn stop_blocking(&self) {
         self.enabled.set(false);
         if let Some(id) = self.retry.borrow_mut().take() {
@@ -333,8 +315,6 @@ impl Downloader {
         }
     }
 
-    /// Whether this device's worker is on (running or about to restart),
-    /// so it may have requests to finish.
     pub fn is_on(&self) -> bool {
         self.enabled.get()
             && matches!(
@@ -343,12 +323,6 @@ impl Downloader {
             )
     }
 
-    /// Counts the requests this device's worker still has to finish, on a
-    /// thread, and passes the count to `done` later on the main loop (never
-    /// from inside this call): 0 when the worker is off, no request waits,
-    /// or another device is the active downloader. Only file names are
-    /// read: a sharing device can fill `requests/` with thousands of large
-    /// files.
     pub fn pending_work(&self, done: impl FnOnce(usize) + 'static) {
         if !self.is_on() {
             glib::spawn_future_local(async move { done(0) });
@@ -367,7 +341,6 @@ impl Downloader {
         });
     }
 
-    /// Tests: as if the worker were running.
     #[cfg(test)]
     pub fn pretend_running(&self) {
         self.enabled.set(true);
@@ -375,9 +348,6 @@ impl Downloader {
     }
 }
 
-/// Request files below `root` that the worker on `device` has to finish:
-/// none while another device is the active downloader. Reads file names
-/// only (and `worker.json`).
 fn pending_requests(root: &Path, device: &str) -> usize {
     let n = spotless_core::request::request_ids(root).len();
     if n > 0 && active_worker(root).is_none_or(|w| w.device.as_str() == device) {
@@ -387,7 +357,6 @@ fn pending_requests(root: &Path, device: &str) -> usize {
     }
 }
 
-/// Whether `pid` has exited, without reaping it (the child watch does).
 fn exited(pid: i32) -> bool {
     // SAFETY: zeroed siginfo_t is a valid out-parameter for waitid.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
@@ -412,8 +381,6 @@ fn is_this_device(w: &WorkerInfo) -> bool {
     w.device.as_str() == config::device_name()
 }
 
-/// What the Downloads page, Settings and the setup assistant say about who
-/// downloads, and whether it is a problem the user should see in red.
 pub fn summary(root: &Path, state: &State) -> (String, bool) {
     let active = active_worker(root);
     let mut text = match &active {

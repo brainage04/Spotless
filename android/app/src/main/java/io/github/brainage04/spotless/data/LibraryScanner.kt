@@ -53,10 +53,8 @@ class LibraryScanner(directory: File) {
         val found = FoundFiles()
         val directories = DirectoryStamps()
         if (root.isDirectory) {
-            // Entries seen so far in each open directory, innermost last (Limits.MAX_FOLDER_ENTRIES).
             val seen = ArrayDeque<IntArray>()
 
-            /** Counts one entry of the current directory; false once the rest of it must be skipped. */
             fun count(): Boolean {
                 val counter = seen.lastOrNull() ?: return true
                 return ++counter[0] <= Limits.MAX_FOLDER_ENTRIES
@@ -122,7 +120,6 @@ class LibraryScanner(directory: File) {
             MediaMetadataRetriever().use { retriever ->
                 try {
                     retriever.setDataSource(file.absolutePath)
-                    // A text item over Limits.MAX_TAG_ITEM_BYTES is not used; the others are cut to MAX_TAG_TEXT_BYTES.
                     fun text(key: Int) =
                         retriever
                             .extractMetadata(key)

@@ -1,6 +1,3 @@
-//! `<root>/.stignore` (contract: "`.stignore`"): the Syncthing ignore rules
-//! every device needs so partial files are never synced.
-
 use std::io;
 use std::path::Path;
 
@@ -43,9 +40,6 @@ pub fn ensure(root: &Path) -> io::Result<bool> {
     }
 }
 
-/// The `.stignore` contents `ensure` writes for `existing` (`None`: no
-/// file), or `None` when no rule is missing. The existing bytes are kept
-/// as they are, invalid UTF-8 included.
 pub fn with_rules(existing: Option<&[u8]>) -> Option<Vec<u8>> {
     let present = |rule: &str| {
         existing.is_some_and(|t| {

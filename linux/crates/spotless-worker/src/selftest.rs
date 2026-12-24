@@ -28,7 +28,6 @@ impl Checks {
     }
 }
 
-/// Runs `program args` with the shim environment; stdout on success.
 fn run(
     program: &Path,
     args: &[&str],
@@ -117,8 +116,6 @@ pub fn main(work_dir: Option<PathBuf>) -> ExitCode {
         run(&shim_ffprobe, &["-version"], &env).map(|o| first_line(&o)),
     );
 
-    // A test tone made by the real ffmpeg, then remuxed and probed through
-    // the shim as yt-dlp's ExtractAudio does (built-in codecs only).
     let tone = job.join("tone [selftest].flac");
     let remuxed = job.join("tone [selftest].mka");
     let (tone_in, remux_out) = (
@@ -173,7 +170,6 @@ pub fn main(work_dir: Option<PathBuf>) -> ExitCode {
                 other => Err(format!("unexpected codec {other:?}")),
             }),
         );
-        // An HLS playlist saved as audio must not be opened.
         let disguised = job.join("x [selftest].m3u");
         let written = fs::write(
             &disguised,

@@ -148,7 +148,6 @@ fun DownloadsScreen(contentPadding: PaddingValues) {
     }
 }
 
-/** "Save playlists" as the user set it, or its default for what is pasted. */
 fun effectiveSaveAsPlaylists(input: String, choice: Boolean?): Boolean =
     choice ?: DownloadInputs.saveAsPlaylistsByDefault(DownloadInputs.lines(input))
 
@@ -175,7 +174,6 @@ fun DownloaderBanner(downloader: Downloader, modifier: Modifier = Modifier) {
     }
 }
 
-/** Shared by the Downloads tab and the share sheet. [saveAsPlaylists] null means "the default for [input]". */
 @Composable
 fun RequestForm(
     hasAccess: Boolean,

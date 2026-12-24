@@ -1,5 +1,3 @@
-//! `Playlists/<Name>.m3u8` (contract: "Playlists").
-
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
@@ -18,9 +16,6 @@ use crate::{PLAYLISTS_DIR, sanitize};
 pub const LIKED_SONGS: &str = "Liked Songs";
 const EXT: &str = ".m3u8";
 
-/// A playlist over the contract's limits (`limits::MAX_PLAYLIST_*`): listed, but never opened for
-/// editing, rewritten or truncated. Carried inside an `io::Error`
-/// (`is_too_large`).
 #[derive(Debug)]
 pub struct TooLarge(&'static str);
 
@@ -40,40 +35,24 @@ fn too_large(why: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, TooLarge(why))
 }
 
-/// Whether reading or writing failed because the playlist is over the
-/// contract's size limits.
 pub fn is_too_large(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|inner| inner.is::<TooLarge>())
 }
 
-/// `meta` bit: the entry's line points outside the root.
 const OUTSIDE: u32 = 1 << 31;
-/// `meta` duration value: unknown.
 const NO_DURATION: u32 = OUTSIDE - 1;
 
-/// Where one entry's text lives in `Entries::text`: the path at
-/// `start..start + path_len`, directly followed by its `#EXTINF` label
-/// (`label_len` bytes, 0 for none), both lengths packed into `lens`. 12
-/// bytes per entry. A path has at most `MAX_PATH_LEN` bytes: readers refuse
-/// lines over 32 KiB, which their invalid UTF-8 replaced by U+FFFD (3 bytes
-/// each) makes at most 96 KiB. A label has at most `MAX_LABEL_BYTES`
-/// (`push` enforces both for every entry). `repr(C)` keeps the declared
-/// field order, so the layout (and its 12 bytes) is fixed.
 #[derive(Debug, Clone, Copy)]
+// repr(C) pins the 12-byte Span layout and MAX_PATH_LEN covers 32 KiB lines expanded by U+FFFD replacement.
 #[repr(C)]
 struct Span {
     start: u32,
-    /// `path_len << LABEL_BITS | label_len`.
     lens: u32,
-    /// `OUTSIDE` flag plus the `#EXTINF` duration in seconds
-    /// (`NO_DURATION`: unknown).
     meta: u32,
 }
 
-/// Bits of `Span::lens` holding the label length.
 const LABEL_BITS: u32 = 11;
 const _: () = assert!(MAX_LABEL_BYTES < 1 << LABEL_BITS);
-/// Longest path an entry can hold.
 const MAX_PATH_LEN: usize = (1 << (32 - LABEL_BITS)) - 1;
 const _: () = assert!(MAX_PATH_LEN >= 3 * MAX_LINE_BYTES);
 
@@ -87,44 +66,28 @@ impl Span {
     }
 }
 
-/// A playlist's entries: one text buffer and a 12-byte span per entry, so a
-/// 250,000-entry playlist costs little more than its paths.
-///
-/// Invariants: every span lies inside `text` at character boundaries.
-/// Edits only rearrange or drop spans; text no span refers to any more is
-/// garbage until `compact` (run by the dropping edits when more than half
-/// of `text` is garbage).
 #[derive(Debug, Clone, Default)]
 pub struct Entries {
     text: String,
     spans: Vec<Span>,
 }
 
-/// One playlist entry, borrowed from its `Playlist`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaylistEntry<'a> {
-    /// The root-relative track path, or the line as read when it points
-    /// outside the root. Writers write a track as `../<path>`, so the
-    /// original spelling of a track line is not kept.
     path: &'a str,
     label: Option<&'a str>,
     meta: u32,
 }
 
 impl<'a> PlaylistEntry<'a> {
-    /// Root-relative track path; `None` when the line points outside the
-    /// root.
     pub fn track(self) -> Option<&'a str> {
         (self.meta & OUTSIDE == 0).then_some(self.path)
     }
 
-    /// The entry's identity: the track path, or the line as written when it
-    /// points outside the root.
     pub fn key(self) -> &'a str {
         self.path
     }
 
-    /// The path line writers write for this entry.
     pub fn line(self) -> Cow<'a, str> {
         match self.track() {
             Some(t) => Cow::Owned(format!("../{t}")),
@@ -132,12 +95,10 @@ impl<'a> PlaylistEntry<'a> {
         }
     }
 
-    /// `#EXTINF` display text.
     pub fn label(self) -> Option<&'a str> {
         self.label
     }
 
-    /// `#EXTINF` duration in seconds, when known.
     pub fn duration(self) -> Option<u64> {
         let d = self.meta & !OUTSIDE;
         (d != NO_DURATION).then_some(u64::from(d))
@@ -172,10 +133,6 @@ impl Entries {
         self.spans.iter().map(|&s| self.view(s))
     }
 
-    /// Appends an entry; `false` (nothing added) when its path is longer
-    /// than `MAX_PATH_LEN` (more than a line readers accept, even with its
-    /// invalid UTF-8 replaced; no writer could write it) or
-    /// the buffer would pass 4 GiB. The label is cut to `MAX_LABEL_BYTES`.
     fn push(&mut self, path: &str, label: Option<&str>, meta: u32) -> bool {
         let label = label.map_or("", |l| limits::cut(l, MAX_LABEL_BYTES));
         let Ok(start) = u32::try_from(self.text.len()) else {
@@ -198,18 +155,14 @@ impl Entries {
         true
     }
 
-    /// Appends a track entry (no label, unknown duration).
     fn push_track(&mut self, track: &str) -> bool {
         self.push(track, None, NO_DURATION)
     }
 
-    /// Appends a copy of `e` (from any `Entries`).
     pub(crate) fn push_entry(&mut self, e: PlaylistEntry<'_>) -> bool {
         self.push(e.path, e.label, e.meta)
     }
 
-    /// Drops the spans for which `keep` is false, then compacts if much of
-    /// the text is garbage.
     fn retain(&mut self, mut keep: impl FnMut(usize, PlaylistEntry<'_>) -> bool) {
         let text = self.text.as_str();
         let mut i = 0;
@@ -221,8 +174,6 @@ impl Entries {
         self.compact_if_sparse();
     }
 
-    /// Drops the entries writers leave out (a line break in the path), as
-    /// reading back what was written would.
     pub(crate) fn drop_line_breaks(&mut self) {
         if self.iter().any(|e| has_line_break(e.path)) {
             self.retain(|_, e| !has_line_break(e.path));
@@ -253,7 +204,6 @@ impl Entries {
         }
     }
 
-    /// Rewrites `text` with only the live spans, in entry order.
     fn compact(&mut self) {
         let mut text = String::with_capacity(self.live_bytes());
         for s in &mut self.spans {
@@ -286,26 +236,18 @@ pub struct Playlist {
     pub entries: Entries,
 }
 
-/// A playlist's size and first tracks, read without holding its entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub name: String,
-    /// Number of entries, as `parse` would produce.
     pub count: usize,
-    /// Root-relative paths of the first entries that resolve inside the
-    /// root, in order.
     pub first_tracks: Vec<String>,
 }
 
-/// What writers need to know about a track for its `#EXTINF` line.
 pub struct TrackInfo {
     pub duration_secs: Option<u64>,
-    /// `Artist - Title`.
     pub label: String,
 }
 
-/// Whether `path` is non-empty and none of its `/`-separated components is
-/// empty, `.` or `..`.
 fn is_clean_rel(path: &str) -> bool {
     if path.is_empty() {
         return false;
@@ -332,8 +274,6 @@ fn is_clean_rel(path: &str) -> bool {
     false
 }
 
-/// Resolves a playlist line to a root-relative path, built in `out`
-/// (cleared first; reused between lines so resolving allocates nothing).
 fn resolve_into(line: &str, root: &Path, out: &mut String) -> bool {
     out.clear();
     if let Some(clean) = line.strip_prefix("../")
@@ -381,22 +321,17 @@ fn resolve_into(line: &str, root: &Path, out: &mut String) -> bool {
     !out.is_empty()
 }
 
-/// Resolves a playlist line to a root-relative path.
 #[cfg(test)]
 fn resolve(line: &str, root: &Path) -> Option<String> {
     let mut out = String::new();
     resolve_into(line, root, &mut out).then_some(out)
 }
 
-/// A meaningful playlist line.
 enum Line<'a> {
-    /// The text after `#EXTINF:`.
     Extinf(&'a str),
-    /// A path line.
     Entry(&'a str),
 }
 
-/// Finds the first `\n` byte in `bytes`, scanning 8 bytes per word in safe Rust.
 #[inline]
 fn find_newline(bytes: &[u8]) -> Option<usize> {
     const LO: u64 = 0x0101_0101_0101_0101;
@@ -423,10 +358,6 @@ fn find_newline(bytes: &[u8]) -> Option<usize> {
     None
 }
 
-/// Streams raw lines directly from `reader`'s buffer (enforcing
-/// `MAX_PLAYLIST_BYTES` and `MAX_LINE_BYTES`, stripping LF, trailing CRs and
-/// a leading UTF-8 BOM on line 1) without copying lines that fit in one buffer
-/// chunk.
 fn read_raw_lines(
     mut reader: impl BufRead,
     mut f: impl FnMut(&[u8]) -> io::Result<()>,
@@ -434,8 +365,6 @@ fn read_raw_lines(
     let mut buf: Vec<u8> = Vec::new();
     let mut total: u64 = 0;
     let mut first = true;
-    // Set once `buf` reaches `MAX_LINE_BYTES` across buffer boundaries: after
-    // that, only CRs may precede the line's LF (or EOF).
     let mut cr_only = false;
 
     let mut emit = |raw: &[u8]| -> io::Result<()> {
@@ -525,10 +454,6 @@ fn read_raw_lines(
     }
 }
 
-/// Reads playlist lines from `reader` (BOM, CRLF and invalid UTF-8
-/// tolerated, blank lines and other `#` lines skipped) and hands the
-/// meaningful ones to `f`. A file over `MAX_PLAYLIST_BYTES`, `MAX_ENTRIES`
-/// or `MAX_LINE_BYTES` is a `TooLarge` error, as is `f` returning `false`.
 fn read_lines(reader: impl BufRead, mut f: impl FnMut(Line<'_>) -> bool) -> io::Result<()> {
     let mut entries = 0usize;
     read_raw_lines(reader, |bytes| {
@@ -564,8 +489,6 @@ fn read_lines(reader: impl BufRead, mut f: impl FnMut(Line<'_>) -> bool) -> io::
     })
 }
 
-/// Parses the text after `#EXTINF:`: the `meta` duration, and the label
-/// (cut to `MAX_LABEL_BYTES`) into `label`.
 fn parse_extinf(info: &str, label: &mut String) -> u32 {
     let (dur, text) = info.split_once(',').unwrap_or((info, ""));
     label.clear();
@@ -577,8 +500,6 @@ fn parse_extinf(info: &str, label: &mut String) -> u32 {
         .map_or(NO_DURATION, |d| d.min(i64::from(NO_DURATION - 1)) as u32)
 }
 
-/// Reads entries from `reader` with the contract's limits (see
-/// `read_lines`). Nothing is allocated per entry.
 fn read_entries(reader: impl BufRead, root: &Path) -> io::Result<Entries> {
     let mut entries = Entries::default();
     let mut pending: Option<u32> = None;
@@ -594,8 +515,6 @@ fn read_entries(reader: impl BufRead, root: &Path) -> io::Result<Entries> {
                 Some(d) => (d, (!label.is_empty()).then_some(label.as_str())),
                 None => (NO_DURATION, None),
             };
-            // Cannot fail: a line has at most 32 KiB (96 KiB once invalid
-            // UTF-8 is replaced) and the file at most 32 MiB.
             if resolve_into(line, root, &mut resolved) {
                 entries.push(&resolved, label, duration)
             } else {
@@ -607,21 +526,14 @@ fn read_entries(reader: impl BufRead, root: &Path) -> io::Result<Entries> {
     Ok(entries)
 }
 
-/// Parses playlist text, with the same limits as `Playlist::read`.
-/// Tolerates a BOM and CRLF line endings.
 pub fn parse(text: &str, root: &Path) -> io::Result<Entries> {
     read_entries(text.as_bytes(), root)
 }
 
-/// Parses a playlist file's bytes exactly as `Playlist::read` does (invalid
-/// UTF-8 replaced).
 pub fn parse_bytes(bytes: &[u8], root: &Path) -> io::Result<Entries> {
     read_entries(bytes, root)
 }
 
-/// Appends `label` as readers read it back (`parse_extinf`): line breaks
-/// replaced, white space trimmed, cut to `MAX_LABEL_BYTES` at a character
-/// boundary. Reuses `scratch` only when `label` contains CR/LF.
 fn push_clean_label(out: &mut String, label: &str, scratch: &mut String) {
     let cleaned = if label.contains(['\n', '\r']) {
         scratch.clear();
@@ -657,7 +569,6 @@ const EST_ENTRY_OVERHEAD_BYTES: usize = 32;
 const SERIALIZE_CAP_HEADROOM: usize = 1024;
 const MAX_SUMMARY_PREALLOC: usize = 64;
 
-/// Serialises entries: `#EXTM3U`, then `#EXTINF` + path per entry, LF endings.
 pub fn serialize(entries: &Entries, info: &dyn Fn(&str) -> Option<TrackInfo>) -> String {
     let est = entries
         .text
@@ -668,7 +579,6 @@ pub fn serialize(entries: &Entries, info: &dyn Fn(&str) -> Option<TrackInfo>) ->
     let mut out = String::with_capacity(est);
     out.push_str(EXTM3U_HEADER);
     let mut scratch = String::new();
-    // An entry with a line break would turn into two lines.
     for e in entries.iter().filter(|e| !has_line_break(e.path)) {
         let known = e.track().and_then(info);
         let duration = known
@@ -699,8 +609,6 @@ pub fn serialize(entries: &Entries, info: &dyn Fn(&str) -> Option<TrackInfo>) ->
     out
 }
 
-/// `serialize`, or a `TooLarge` error when the text would be over the size
-/// limits, so readers can always open what writers write.
 pub(crate) fn checked_text(
     entries: &Entries,
     info: &dyn Fn(&str) -> Option<TrackInfo>,
@@ -712,7 +620,6 @@ pub(crate) fn checked_text(
     if text.len() as u64 > MAX_PLAYLIST_BYTES {
         return Err(too_large("larger than 32 MiB"));
     }
-    // Every line, #EXTINF lines included, must be one readers accept.
     if text.lines().any(|line| line.len() > MAX_LINE_BYTES) {
         return Err(too_large("a line is longer than 32 KiB"));
     }
@@ -731,33 +638,24 @@ fn file_name(name: &str) -> String {
     format!("{name}{EXT}")
 }
 
-/// The `Playlists` directory, refusing a symlink (see `fsx`).
 pub(crate) fn open_dir(root: &Path, create: bool) -> io::Result<Dir> {
     Dir::open(root)?.sub(PLAYLISTS_DIR, create)
 }
 
-/// An exclusive lock on the `Playlists/` directory, held until dropped.
 #[derive(Debug)]
 pub struct PlaylistsLock(#[allow(dead_code, reason = "held for its flock")] Dir);
 
-/// Takes the `Playlists/` lock (contract: "Playlists", edits on one
-/// machine), creating the directory if needed and waiting while another
-/// process or thread holds it. The lock is on the directory, whose inode
-/// stays the same, not on a playlist file, which every atomic write
-/// replaces.
 pub fn lock(root: &Path) -> io::Result<PlaylistsLock> {
     let dir = open_dir(root, true)?;
     dir.lock_exclusive()?;
     Ok(PlaylistsLock(dir))
 }
 
-/// The file-system-safe form of a playlist name.
 pub fn sanitize_name(name: &str) -> String {
     let file = sanitize::file_name(name, EXT);
     file[..file.len() - EXT.len()].to_owned()
 }
 
-/// Whether a directory entry name is a playlist file readers use.
 fn playlist_stem(name: &str) -> Option<&str> {
     if name.starts_with('.') || is_conflict_copy(name) {
         return None;
@@ -765,7 +663,6 @@ fn playlist_stem(name: &str) -> Option<&str> {
     name.strip_suffix(EXT).filter(|stem| !stem.is_empty())
 }
 
-/// Stems of the regular playlist files (symlinks and directories skipped).
 fn stems(root: &Path) -> Vec<String> {
     let Ok(entries) = open_dir(root, false).and_then(|d| d.entries()) else {
         return Vec::new();
@@ -777,7 +674,6 @@ fn stems(root: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Names of all playlists, sorted case-insensitively, Liked Songs excluded.
 pub fn list_names(root: &Path) -> Vec<String> {
     let mut names: Vec<String> = stems(root)
         .into_iter()
@@ -794,9 +690,6 @@ pub fn list_names(root: &Path) -> Vec<String> {
     names
 }
 
-/// The playlist whose name equals `name` ignoring letter case (Liked Songs
-/// included, whether or not its file exists yet). Android's shared storage is
-/// case-insensitive, so such a playlist is the same file there.
 pub fn existing_name(root: &Path, name: &str) -> Option<String> {
     let folded = name.to_lowercase();
     if folded == LIKED_SONGS.to_lowercase() {
@@ -807,8 +700,6 @@ pub fn existing_name(root: &Path, name: &str) -> Option<String> {
         .find(|stem| stem.to_lowercase() == folded)
 }
 
-/// Reads `name` through `f` with the contract's limits; a missing Liked
-/// Songs reads as empty. The file is opened without following symlinks.
 fn read_file(
     root: &Path,
     name: &str,
@@ -822,7 +713,6 @@ fn read_file(
 }
 
 impl Playlist {
-    /// An empty playlist (not written).
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_owned(),
@@ -830,10 +720,6 @@ impl Playlist {
         }
     }
 
-    /// Reads a playlist; a missing Liked Songs file reads as empty. A
-    /// playlist that is a symlink (or below a symlinked `Playlists`) is
-    /// refused, so a synced link cannot leak the file it points to. A
-    /// playlist over the size limits is an error (`is_too_large`).
     pub fn read(root: &Path, name: &str) -> io::Result<Self> {
         let mut entries = Entries::default();
         read_file(root, name, |r| {
@@ -846,8 +732,6 @@ impl Playlist {
         })
     }
 
-    /// The entry count and the first `first` resolvable tracks, read with
-    /// `read`'s rules (and limits) without building the entries.
     pub fn summary(root: &Path, name: &str, first: usize) -> io::Result<Summary> {
         let mut count = 0usize;
         let mut first_tracks = Vec::with_capacity(first.min(MAX_SUMMARY_PREALLOC));
@@ -862,9 +746,6 @@ impl Playlist {
                     return Ok(());
                 }
                 if first_tracks.len() >= first && b0 > b' ' && b0 < 0x80 {
-                    // Non-whitespace ASCII other than `#`: guaranteed non-blank
-                    // and not a comment, so UTF-8 decoding is skipped once the
-                    // cover sample is full.
                     count += 1;
                     if count > MAX_ENTRIES {
                         return Err(too_large("more than 250,000 entries"));
@@ -895,15 +776,10 @@ impl Playlist {
         })
     }
 
-    /// Writes the playlist atomically. A playlist that would be over the
-    /// size limits is not written (`is_too_large`), so readers can always
-    /// open what writers write. Edits use `edit`, which re-reads the
-    /// playlist and writes it under the `Playlists/` lock.
     pub fn write(&self, root: &Path, info: &dyn Fn(&str) -> Option<TrackInfo>) -> io::Result<()> {
         self.write_text(root, info).map(drop)
     }
 
-    /// `write`, returning the text written.
     pub(crate) fn write_text(
         &self,
         root: &Path,
@@ -914,11 +790,6 @@ impl Playlist {
         Ok(text)
     }
 
-    /// Edits a playlist (contract: "Playlists", edits on one machine):
-    /// under the `Playlists/` lock, re-reads it (so changes from other
-    /// devices and processes are kept), notes the version it started from as
-    /// this device's base (`Bases`), applies `f` and writes it. Returns the
-    /// playlist as written.
     pub fn edit(
         root: &Path,
         bases: &Bases,
@@ -935,8 +806,6 @@ impl Playlist {
         Ok(p)
     }
 
-    /// Creates an empty playlist with the sanitised `name`; fails if a
-    /// playlist with that name, in any letter case, exists.
     pub fn create(root: &Path, name: &str) -> io::Result<Self> {
         let _lock = lock(root)?;
         let name = sanitize_name(name);
@@ -951,9 +820,6 @@ impl Playlist {
         Ok(p)
     }
 
-    /// Renames a playlist file (and this device's base for it); returns the
-    /// sanitised new name. Changing only the letter case of a name is
-    /// allowed.
     pub fn rename(root: &Path, bases: &Bases, old: &str, new: &str) -> io::Result<String> {
         if old == LIKED_SONGS {
             return Err(io::Error::new(
@@ -977,7 +843,6 @@ impl Playlist {
         Ok(new)
     }
 
-    /// Deletes a playlist file (and this device's base for it).
     pub fn delete(root: &Path, bases: &Bases, name: &str) -> io::Result<()> {
         if name == LIKED_SONGS {
             return Err(io::Error::new(
@@ -995,16 +860,10 @@ impl Playlist {
         self.entries.iter().any(|e| e.track() == Some(track))
     }
 
-    /// Liked Songs: liking inserts at the top (no-op when already liked).
-    /// Tracks whose path has a line break are skipped (contract: they are
-    /// never library tracks, and no playlist line can hold them).
     pub fn like(&mut self, track: &str) {
         self.like_all([track]);
     }
 
-    /// Liked Songs: likes `tracks` at once, in their order, at the top
-    /// (already liked ones and line-break paths skipped). Linear, unlike
-    /// calling `like` for each.
     pub fn like_all<'a>(&mut self, tracks: impl IntoIterator<Item = &'a str>) {
         let mut seen: HashSet<&str> = self
             .entries
@@ -1019,30 +878,25 @@ impl Playlist {
             .into_iter()
             .filter(|t| self.entries.push_track(t))
             .count();
-        // Pushed at the end; move them to the top, keeping their order.
         self.entries.spans.rotate_right(added);
     }
 
-    /// Liked Songs: unlikes every track in `tracks` at once (linear).
     pub fn unlike_all<'a>(&mut self, tracks: impl IntoIterator<Item = &'a str>) {
         let gone: HashSet<&str> = tracks.into_iter().collect();
         self.entries
             .retain(|_, e| e.track().is_none_or(|t| !gone.contains(t)));
     }
 
-    /// Liked Songs: unliking removes every entry for the track.
     pub fn unlike(&mut self, track: &str) {
         self.entries.retain(|_, e| e.track() != Some(track));
     }
 
-    /// Appends tracks at the end (line-break paths skipped).
     pub fn append<'a>(&mut self, tracks: impl IntoIterator<Item = &'a str>) {
         for t in tracks.into_iter().filter(|t| !has_line_break(t)) {
             self.entries.push_track(t);
         }
     }
 
-    /// Removes the entries at `positions` (any order, duplicates ignored).
     pub fn remove_positions(&mut self, positions: &[usize]) {
         let mut remove = vec![false; self.entries.len()];
         for &p in positions {
@@ -1053,7 +907,6 @@ impl Playlist {
         self.entries.retain(|i, _| !remove[i]);
     }
 
-    /// Moves the entry at `from` so it ends up at index `to`.
     pub fn move_entry(&mut self, from: usize, to: usize) {
         let spans = &mut self.entries.spans;
         if from < spans.len() && to < spans.len() && from != to {

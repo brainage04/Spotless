@@ -1,6 +1,3 @@
-//! The setup assistant: library folder, Syncthing sharing, downloader.
-//! Shown on first run and from Settings; every step can be skipped.
-
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -12,20 +9,15 @@ use crate::config::{self, expand_home};
 use crate::syncthing::{self, Client, Endpoint, Overview, Probe};
 use crate::ui::downloads;
 
-/// The assistant's state. The dialog owns it; the dialog's widgets reach it
-/// weakly (a strong reference from any of them would keep the dialog alive
-/// after it closes).
 struct Setup {
     app: Rc<App>,
     nav: adw::NavigationView,
     toasts: adw::ToastOverlay,
     sync_body: gtk::Box,
-    /// The endpoint that last answered, reused for later calls.
     endpoint: RefCell<Option<Endpoint>>,
     busy: Cell<bool>,
 }
 
-/// Opens the assistant over the main window.
 pub fn open(app: &Rc<App>) {
     let dialog = adw::Dialog::builder()
         .title("Set Up Spotless")
@@ -75,7 +67,6 @@ fn dim_text(text: &str) -> gtk::Label {
     l
 }
 
-/// A copyable command line.
 fn command_row(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
@@ -98,12 +89,9 @@ fn pill(label: &str, suggested: bool) -> gtk::Button {
     b
 }
 
-/// A page: header bar, scrolling body, and a bottom row of buttons.
 fn page(tag: &str, title: &str, body: &gtk::Box, buttons: &[&gtk::Button]) -> adw::NavigationPage {
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
-    // The dialog has a fixed width; an AdwClamp here lays out too narrow on
-    // libadwaita 1.5.
     body.set_margin_top(12);
     body.set_margin_bottom(24);
     body.set_margin_start(48);
@@ -175,7 +163,6 @@ fn qr_texture(text: &str, scale: usize) -> Option<gdk::MemoryTexture> {
 impl Setup {
     fn toast(&self, text: &str) {
         let t = adw::Toast::new(text);
-        // Toasts are markup by default; messages carry server and file text.
         t.set_use_markup(false);
         t.set_timeout(5);
         self.toasts.add_toast(t);
@@ -186,8 +173,6 @@ impl Setup {
         b.connect_clicked(close_dialog);
         b
     }
-
-    // ---- step 1: library folder ------------------------------------------
 
     fn library_page(self: &Rc<Self>) -> adw::NavigationPage {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
@@ -216,7 +201,6 @@ impl Setup {
             config::default_library().display()
         )));
 
-        // The button sits inside the entry: it holds the entry weakly.
         let (s, e) = (Rc::downgrade(self), entry.downgrade());
         choose.connect_clicked(move |_| {
             let (Some(s), Some(e)) = (s.upgrade(), e.upgrade()) else {
@@ -271,15 +255,12 @@ impl Setup {
         )
     }
 
-    // ---- step 2: Syncthing -------------------------------------------------
-
     fn syncthing_page(self: &Rc<Self>) -> adw::NavigationPage {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
         body.append(&heading("Sync with Syncthing"));
         body.append(&body_text(
             "Syncthing copies the library folder between your devices. Spotless can set up the folder in the Syncthing running on this computer and share it with your other devices.",
         ));
-        // Going back and forward again builds a new page around the section.
         if let Some(old) = self.sync_body.parent().and_downcast::<gtk::Box>() {
             old.remove(&self.sync_body);
         }
@@ -297,7 +278,6 @@ impl Setup {
         }
     }
 
-    /// Looks for Syncthing off the main thread and shows the result.
     fn probe(self: &Rc<Self>) {
         let manual = self.endpoint.borrow().clone();
         self.run(
@@ -307,8 +287,6 @@ impl Setup {
         );
     }
 
-    /// Runs `work` on a worker thread with a spinner in the Syncthing
-    /// section, then hands the result to `done` on the main thread.
     fn run<T: Send + 'static>(
         self: &Rc<Self>,
         what: &str,
@@ -402,10 +380,9 @@ impl Setup {
             Probe::NeedKey { reason, address } => {
                 let group = adw::PreferencesGroup::builder()
                     .title("Connect to Syncthing")
-                    // Group descriptions are Pango markup; `reason` may hold
-                    // text from the Syncthing server.
                     .description(format!(
                         "{}. Open the Syncthing web interface (usually http://127.0.0.1:8384), go to Actions → Settings → General and copy the API key here.",
+                        // Escape Pango markup because AdwPreferencesGroup descriptions and rows parse markup by default.
                         glib::markup_escape_text(&reason)
                     ))
                     .build();
@@ -416,8 +393,6 @@ impl Setup {
         }
     }
 
-    /// Address and API key typed by the user; `address` is the one found in
-    /// Syncthing's configuration, if any.
     fn manual_form(self: &Rc<Self>, expanded: bool, address: Option<String>) -> gtk::Widget {
         let group = adw::PreferencesGroup::new();
         let current = self
@@ -478,7 +453,6 @@ impl Setup {
                 glib::markup_escape_text(&client.endpoint().base)
             ))
             .build();
-        // Rows show paths and names from Syncthing: plain text, not markup.
         let row = adw::ActionRow::builder()
             .title(format!("Folder ID “{}”", syncthing::FOLDER_ID))
             .use_markup(false)
@@ -557,7 +531,6 @@ impl Setup {
         folder_group.add(&row);
         b.append(&folder_group);
 
-        // This device's ID, to enter on the other devices.
         let me = adw::PreferencesGroup::builder()
             .title("This device")
             .description("On your other devices, add this device in Syncthing (scan the QR code with Syncthing on your phone), then accept the Spotless folder there.")
@@ -600,7 +573,6 @@ impl Setup {
         }
         b.append(&me_box);
 
-        // Other devices.
         let others = adw::PreferencesGroup::builder()
             .title("Other devices")
             .description("Add another device by its Syncthing device ID (Actions → Show ID in its Syncthing) to share the library with it.")
@@ -665,8 +637,6 @@ impl Setup {
         b.append(&others_box);
     }
 
-    // ---- step 3: downloads ---------------------------------------------------
-
     fn downloads_page(self: &Rc<Self>) -> adw::NavigationPage {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
         body.append(&heading("Downloads"));
@@ -681,7 +651,6 @@ impl Setup {
             .build();
         group.add(&row);
         body.append(&group);
-        // Updates itself when the downloader starts, fails or hands over.
         body.append(&downloads::status_label(&self.app));
         let s = Rc::downgrade(self);
         row.connect_active_notify(move |r| {
@@ -696,8 +665,6 @@ impl Setup {
         page("downloads", "Downloads", &body, &[&skip, &next])
     }
 
-    // ---- step 4: done ------------------------------------------------------------
-
     fn done_page(self: &Rc<Self>) -> adw::NavigationPage {
         let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
         body.append(&heading("All set"));
@@ -711,7 +678,6 @@ impl Setup {
     }
 }
 
-/// A button handler running `f` while the assistant is open.
 fn on(s: &Rc<Setup>, f: impl Fn(&Rc<Setup>) + 'static) -> impl Fn(&gtk::Button) + 'static {
     let weak: Weak<Setup> = Rc::downgrade(s);
     move |_| {
@@ -721,7 +687,6 @@ fn on(s: &Rc<Setup>, f: impl Fn(&Rc<Setup>) + 'static) -> impl Fn(&gtk::Button) 
     }
 }
 
-/// Closes the dialog the button is in.
 fn close_dialog(b: &gtk::Button) {
     if let Some(d) = b
         .ancestor(adw::Dialog::static_type())

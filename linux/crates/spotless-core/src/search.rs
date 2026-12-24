@@ -1,10 +1,6 @@
-//! Case- and diacritic-insensitive matching.
-
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-/// Folds `s` for matching: compatibility-decomposed, combining marks
-/// removed, lowercased.
 pub fn fold(s: &str) -> String {
     if s.is_ascii() {
         return s.to_ascii_lowercase();
@@ -14,7 +10,6 @@ pub fn fold(s: &str) -> String {
     out
 }
 
-/// Appends the folded form of `s` onto `out`.
 pub(crate) fn fold_into(s: &str, out: &mut String) {
     if s.is_ascii() {
         out.reserve(s.len());
@@ -30,7 +25,6 @@ pub(crate) fn fold_into(s: &str, out: &mut String) {
     }
 }
 
-/// A parsed query: folded words that must all occur in a folded key.
 #[derive(Debug, Clone, Default)]
 pub struct Query {
     words: Vec<String>,
@@ -48,13 +42,10 @@ impl Query {
         self.words.is_empty()
     }
 
-    /// Whether every word occurs in `folded_key`.
     pub fn matches(&self, folded_key: &str) -> bool {
         !self.words.is_empty() && self.words.iter().all(|w| folded_key.contains(w.as_str()))
     }
 
-    /// Ranking score for a match on `folded_name` (lower is better): exact
-    /// name, then name prefix, then name contains the query, then anything else.
     pub fn rank(&self, folded_name: &str) -> u8 {
         let joined = self.joined.as_str();
         if folded_name == joined {

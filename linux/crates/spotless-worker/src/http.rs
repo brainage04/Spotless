@@ -1,7 +1,3 @@
-//! The worker's own HTTP client (Spotify metadata, yt-dlp and deno
-//! downloads). Every request goes through the egress proxy, so it gets the
-//! same address checks as yt-dlp, redirects included.
-
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
@@ -13,7 +9,6 @@ pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36
 #[derive(Clone)]
 pub struct Http {
     agent: Agent,
-    /// Same proxy, but redirects are returned instead of followed.
     no_redirect: Agent,
 }
 
@@ -46,7 +41,6 @@ impl Http {
         })
     }
 
-    /// GET with extra headers; fails on non-2xx.
     pub fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Body, String> {
         let mut req = self.agent.get(url);
         for (k, v) in headers {
@@ -59,7 +53,6 @@ impl Http {
         Ok(resp)
     }
 
-    /// GET returning the body as text, at most `limit` bytes.
     pub fn text(&self, url: &str, headers: &[(&str, &str)], limit: u64) -> Result<String, String> {
         self.get(url, headers)?
             .into_body()
@@ -69,8 +62,6 @@ impl Http {
             .map_err(|e| format!("{url}: {e}"))
     }
 
-    /// GET returning the body as text whatever the status (APIs that
-    /// explain errors in the body).
     pub fn text_any_status(
         &self,
         url: &str,
@@ -95,7 +86,6 @@ impl Http {
         Ok(text)
     }
 
-    /// The `Location` of a redirect response, without following it.
     pub fn redirect_location(&self, url: &str) -> Result<String, String> {
         let resp = self
             .no_redirect
@@ -112,8 +102,6 @@ impl Http {
             .ok_or_else(|| format!("{url}: redirect without a location"))
     }
 
-    /// Streams the body of `url` into `out`, refusing more than `limit`
-    /// bytes; returns the byte count.
     pub fn download(&self, url: &str, out: &mut impl Write, limit: u64) -> Result<u64, String> {
         let resp = self.get(url, &[])?;
         let mut reader = resp.into_body().into_reader().take(limit + 1);

@@ -148,7 +148,6 @@ fun OnboardingScreen() {
     }
 }
 
-/** Syncthing-Fork's package on F-Droid and GitHub, then the older one still used on Google Play. */
 private val SYNCTHING_PACKAGES = listOf("com.github.catfriend1.syncthingfork", "com.github.catfriend1.syncthingandroid")
 private const val SYNCTHING_FDROID = "https://f-droid.org/packages/com.github.catfriend1.syncthingfork/"
 private const val SYNCTHING_GITHUB = "https://github.com/researchxxl/syncthing-android/releases/latest"

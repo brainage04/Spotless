@@ -174,14 +174,11 @@ fun PlaylistScreen(name: String, contentPadding: PaddingValues, background: Coro
     val viewModel = LocalAppViewModel.current
     val library = LocalLibrary.current
     val playlist = library.playlist(name) ?: return Missing("Playlist", contentPadding)
-    // Only the open playlist's entries are held, and only while its screen is shown.
     DisposableEffect(name) {
         viewModel.repository.openPlaylist(name)
         onDispose { viewModel.repository.closePlaylist(name) }
     }
     val contents = library.openPlaylist?.takeIf { it.name == name }
-    // Looking up 250,000 entries takes longer than a frame, so it runs off the main thread. Rows show the latest finished lookup, with
-    // the entries it was made from, so an edited playlist keeps its old order on screen until the new one is resolved.
     val libraryIndex = library.index
     val lookup by
         produceState<ResolvedEntries?>(null, contents, libraryIndex) {

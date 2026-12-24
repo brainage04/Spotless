@@ -14,7 +14,6 @@ import java.time.temporal.ChronoUnit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** A request file, as this app writes it and (cut by [DownloadStore.bounded]) as it reads one. */
 @Serializable
 data class DownloadRequest(
     val version: Long = 1,
@@ -44,7 +43,6 @@ data class DownloadStatus(
     val trackCount: Int = 0,
     /** Items finished so far (downloaded, already present or failed), once [itemsTotal] is known. */
     val itemsDone: Long? = null,
-    /** Items the request covers once the source is listed: 1 for a track, the entry count for a playlist or album. */
     val itemsTotal: Long? = null,
     /** Items that could not be downloaded; the request went on without them. At most [Limits.MAX_STATUS_FAILURES] are read. */
     val failures: List<DownloadFailure> = emptyList(),
@@ -70,19 +68,15 @@ data class DownloadFailure(
  * kept, so 200 requests cost at most a few megabytes whatever their files hold (see `DownloadsMemoryTest`).
  */
 data class DownloadItem(
-    /** From the file name (the JSON `id` is not used). */
     val id: String,
     val hasRequest: Boolean,
-    /** The status `state` (cut to [Limits.MAX_STATUS_TEXT_BYTES]), or null while there is no status file. */
     val state: String?,
     val progress: Double?,
     val itemsDone: Long?,
     val itemsTotal: Long?,
     val trackCount: Int,
-    /** The request's target playlist, as shown ([Limits.shownLine]). */
     val playlist: String?,
     val playlistFromSource: Boolean,
-    /** What the Downloads tab shows, worked out once here (off the main thread), bounded whatever the files hold. */
     val shown: ShownDownload,
 ) {
     val isFinal: Boolean
@@ -91,12 +85,10 @@ data class DownloadItem(
     val canCancel: Boolean
         get() = hasRequest && !isFinal
 
-    /** Numeric `id` prefix, used for ordering. */
     val sortKey: Long
         get() = DownloadStore.sortKey(id)
 
     companion object {
-        /** The item for [id] from its [bounded][DownloadStore.bounded] request and status; keeps none of their texts beyond [shown]. */
         fun of(id: String, request: DownloadRequest?, status: DownloadStatus?): DownloadItem =
             DownloadItem(
                 id = id,
@@ -113,24 +105,12 @@ data class DownloadItem(
     }
 }
 
-/**
- * The texts of one request as the Downloads tab shows them ([Limits] "Display"): single-line texts and each message, failure and warning
- * cut, at most [Limits.SHOWN_LIST_ROWS] rows; the counts cover all that was read.
- */
 data class ShownDownload(
     val input: String,
     val title: String?,
-    /**
-     * The message as the card shows it, in at most 8 lines: [Limits.shownMessage], then cut to [PREVIEW_CHARS], since laying out all 2,000
-     * characters of an unbroken message to show 8 lines takes tens of milliseconds per card on the main thread.
-     */
     val message: String?,
     val failedCount: Int,
     val warningCount: Int,
-    /**
-     * `item: error` per failure, then the warnings the message does not already say; each as its row shows it, in at most 4 lines:
-     * [Limits.shownMessage], then cut to [LINE_PREVIEW_CHARS] (200 rows of 2,000 characters would keep 400 KB per request).
-     */
     val lines: List<String>,
 ) {
     companion object {
@@ -140,8 +120,6 @@ data class ShownDownload(
         fun of(input: String, status: DownloadStatus?): ShownDownload {
             val message = status?.message?.takeIf { it.isNotBlank() }
             val failures = status?.failures.orEmpty()
-            // The final message repeats the warnings; list only what it does not already say. Both are bounded
-            // when read (Limits.MAX_STATUS_*), so this costs at most 50 searches of 4 KiB.
             val warnings = status?.warnings.orEmpty().filterNot { message != null && it.isNotEmpty() && message.contains(it) }
             val lines = ArrayList<String>(minOf(failures.size + warnings.size, Limits.SHOWN_LIST_ROWS))
             fun row(text: String) = Limits.cutChars(Limits.shownMessage(text), LINE_PREVIEW_CHARS)
@@ -165,7 +143,6 @@ data class ShownDownload(
     }
 }
 
-/** The requests read ([Limits.MAX_DOWNLOADS_READ] newest), newest first, and how many older ones were not read. */
 data class DownloadList(val items: List<DownloadItem>, val older: Int) {
     companion object {
         val EMPTY = DownloadList(emptyList(), 0)
@@ -183,7 +160,6 @@ data class WorkerInfo(
     val heartbeatAt: String,
 )
 
-/** Who downloads requests, as clients show it. */
 sealed interface Downloader {
     data class Active(val device: String) : Downloader
 
@@ -197,7 +173,6 @@ sealed interface Downloader {
             }
 
     companion object {
-        /** A worker counts as active while its heartbeat is less than this far from now, either way. */
         val FRESH: Duration = Duration.ofMinutes(3)
 
         fun of(info: WorkerInfo?, now: Instant = Instant.now()): Downloader {
@@ -211,7 +186,6 @@ sealed interface Downloader {
                 } ?: return None
             val device = info.device.trim()
             if (device.isEmpty()) return None
-            // Clocks of different devices drift a little, so a heartbeat slightly ahead of ours still counts.
             val age = Duration.between(heartbeat, now).abs()
             return if (age < FRESH) Active(device) else None
         }
@@ -255,11 +229,6 @@ class DownloadStore(val root: File) {
         return request
     }
 
-    /**
-     * Submits one request per line of [text] (see [DownloadInputs]). With [saveAsPlaylists], playlist and album lines get
-     * `playlistFromSource`; a [playlist] target applies to every line instead. Request IDs keep paste order, so the worker downloads the
-     * lines top to bottom.
-     */
     fun submitAll(
         text: String,
         playlist: String?,
@@ -269,7 +238,6 @@ class DownloadStore(val root: File) {
     ): List<DownloadRequest> {
         val lines = DownloadInputs.lines(text)
         require(lines.isNotEmpty()) { "Enter a link or search text" }
-        // Every line is checked before the first request is written, so a refused paste writes nothing.
         lines.forEach(::checkedInput)
         return lines.mapIndexed { index, line ->
             submit(
@@ -336,15 +304,10 @@ class DownloadStore(val root: File) {
         return worker?.second
     }
 
-    /** Cancels a pending request by deleting its request file. */
     fun cancel(id: String) {
         File(requests, "$id.json").delete()
     }
 
-    /**
-     * Deletes every status file in a final state whose request file is gone (contract, "Download status"), not only those [list] shows: one
-     * file at a time, keeping only its `state`.
-     */
     fun clearFinished() {
         val requestIds = jsonIds(requests)
         for (id in jsonIds(statuses)) {
@@ -354,7 +317,6 @@ class DownloadStore(val root: File) {
         }
     }
 
-    /** Ids of the request or status files in [directory] (names only; nothing is read). */
     private fun jsonIds(directory: File): Set<String> =
         directory
             .list()
@@ -545,15 +507,10 @@ class DownloadStore(val root: File) {
             state
         }
 
-        /** `worker.json`'s text, or null when it is not valid. */
         fun parseWorker(text: String): WorkerInfo? = decodeOrNull {
             json.decodeFromString<WorkerInfo>(text).takeIf { it.version in 0..MAX_U32 }?.let(::bounded)
         }
 
-        /**
-         * [input] trimmed, as a request may hold it: a client never writes one over [Limits.MAX_REQUEST_INPUT_BYTES] (contract, "Download
-         * requests") and says so instead.
-         */
         fun checkedInput(input: String): String {
             val trimmed = input.trim()
             require(trimmed.isNotEmpty()) { "Enter a link or search text" }
@@ -574,10 +531,8 @@ class DownloadStore(val root: File) {
                 null
             }
 
-        /** Numeric `id` prefix, used for ordering. */
         fun sortKey(id: String): Long = id.substringBefore('-').toLongOrNull() ?: 0L
 
-        /** [request] with every text cut to [Limits]. */
         fun bounded(request: DownloadRequest): DownloadRequest =
             request.copy(
                 id = Limits.cutUtf8(request.id, Limits.MAX_DOWNLOAD_ID_BYTES),
@@ -587,7 +542,6 @@ class DownloadStore(val root: File) {
                 requestedAt = Limits.cutUtf8(request.requestedAt, Limits.MAX_TIMESTAMP_BYTES),
             )
 
-        /** [status] with every text cut and every list shortened to [Limits]. */
         fun bounded(status: DownloadStatus): DownloadStatus {
             fun text(value: String) = Limits.cutUtf8(value, Limits.MAX_STATUS_TEXT_BYTES)
             return status.copy(
@@ -602,7 +556,6 @@ class DownloadStore(val root: File) {
             )
         }
 
-        /** [info] with its texts cut to [Limits]. */
         fun bounded(info: WorkerInfo): WorkerInfo =
             info.copy(
                 device = Limits.cutUtf8(info.device, Limits.MAX_DEVICE_NAME_BYTES),
@@ -623,7 +576,6 @@ class DownloadStore(val root: File) {
 
         fun encode(request: DownloadRequest): String = prettyJson.encodeToString(request) + "\n"
 
-        /** `Alex's Pixel 8` → `alexs-pixel-8`. */
         fun deviceSlug(name: String): String =
             name.lowercase().replace("'", "").replace("\u2019", "").replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "android" }
     }

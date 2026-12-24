@@ -2,7 +2,6 @@ package io.github.brainage04.spotless.library
 
 import kotlinx.serialization.Serializable
 
-/** Tags read from a file; null fields fall back to path-derived values. */
 @Serializable
 data class RawTags(
     val title: String? = null,
@@ -14,11 +13,9 @@ data class RawTags(
     val durationMs: Long = 0,
 ) {
     companion object {
-        /** A tag text field as kept: trimmed and cut to [Limits.MAX_TAG_TEXT_BYTES]. */
         fun boundedText(value: String): String =
             LibraryFormat.trimWhiteSpace(Limits.cutUtf8(LibraryFormat.trimWhiteSpace(value), Limits.MAX_TAG_TEXT_BYTES))
 
-        /** An artist field with at most [Limits.MAX_ARTISTS] artists (`;` or NUL separated); the rest is dropped. */
         fun boundedArtists(value: String): String {
             var count = 0
             for (i in value.indices) {
@@ -31,7 +28,6 @@ data class RawTags(
 
 @Serializable
 data class Track(
-    /** Library-relative path with `/` separators; the track identity. */
     val path: String,
     val title: String,
     val artist: String,
@@ -83,10 +79,6 @@ data class Track(
  */
 data class EntryRef(val position: Int, val key: String)
 
-/**
- * One line of a playlist. [path] is null when the entry does not point inside the library. Playlists hold their entries in
- * [PlaylistEntries]; a PlaylistEntry is made when one is needed (a visible row, a write).
- */
 class PlaylistEntry
 private constructor(
     val path: String?,
@@ -97,11 +89,9 @@ private constructor(
     /** [path]'s track in [library], or -1. */
     internal val ordinal: Int,
 ) {
-    /** The entry line as read or written, relative to `Playlists/` unless absolute. */
     val raw: String
         get() = line ?: M3u8.entryLine(checkNotNull(path) { "an entry without a stored line is a library path" })
 
-    /** What identifies the entry when the file changes: its library path, or the line as written when it points outside. */
     val key: String
         get() = path ?: raw
 
@@ -126,7 +116,6 @@ private constructor(
             )
     }
 
-    /** Whether [raw] is `../<path>`, so it need not be stored. */
     internal val isCanonical: Boolean
         get() = line == null
 }
@@ -186,13 +175,11 @@ private constructor(
         return libraryPath(index) ?: M3u8.resolve(storedLine(index), root)
     }
 
-    /** The entry line as read or written. */
     fun raw(index: Int): String {
         check(index)
         return if (isCanonical(index)) M3u8.entryLine(checkNotNull(libraryPath(index))) else storedLine(index)
     }
 
-    /** [PlaylistEntry.key] of entry [index]. */
     fun key(index: Int): String {
         check(index)
         libraryPath(index)?.let {
@@ -293,7 +280,6 @@ private constructor(
             return this
         }
 
-        /** Adds every entry of [from] in [range]. */
         fun addAll(from: PlaylistEntries, range: IntRange = 0 until from.size): Builder {
             for (index in range) add(from, index)
             return this
@@ -309,28 +295,17 @@ private constructor(
     }
 }
 
-/**
- * A playlist as lists show it. It carries no entries, so the app state does not grow with playlist length; [PlaylistContents] holds the
- * entries of the playlist that is open.
- */
 data class Playlist(
     val name: String,
-    /** Number of entries, available or not. */
     val size: Int,
-    /** The first few entries that point inside the library, in order, for the playlist's cover art. */
     val artPaths: List<String>,
     val modifiedMs: Long,
-    /** Why the playlist cannot be opened or changed on this device (too large), or null. */
     val problem: String? = null,
 ) {
     val isLikedSongs: Boolean
         get() = name == LibraryFormat.LIKED_SONGS
 }
 
-/**
- * The entries of one playlist, read when it is opened or changed. Equal only to itself: comparing two copies of a large playlist entry by
- * entry would cost more than treating a re-read as a change.
- */
 class PlaylistContents(
     val name: String,
     val entries: PlaylistEntries,

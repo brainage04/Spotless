@@ -4,21 +4,12 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 
-/**
- * A playlist file beyond what this device reads ([Limits.MAX_PLAYLIST_BYTES], [Limits.MAX_PLAYLIST_ENTRIES],
- * [Limits.MAX_PLAYLIST_LINE_BYTES]).
- */
 class PlaylistTooLargeException(val reason: String) : IOException(reason)
 
-/** Reads and writes `Playlists/<Name>.m3u8` files as described in the library contract. */
 object M3u8 {
     private const val HEADER = "#EXTM3U"
     private const val EXTINF = "#EXTINF:"
 
-    /**
-     * Parses playlist [text] into entries (with their `#EXTINF` lines). [root] is the absolute library root; it is only used to resolve
-     * absolute entries.
-     */
     fun parse(text: String, root: String): List<PlaylistEntry> {
         val entries = ArrayList<PlaylistEntry>()
         read(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)), root, keepExtinf = true) { entries += it }
@@ -73,7 +64,6 @@ object M3u8 {
             pendingExtinf = null
         }
 
-        /** Adds `buffer[from, to)` to the line. Past [Limits.MAX_PLAYLIST_LINE_BYTES] only CRs may follow (a CRLF ending), unstored. */
         fun append(from: Int, to: Int) {
             val keep = minOf(to - from, Limits.MAX_PLAYLIST_LINE_BYTES - lineLength)
             for (i in from + keep until to) {
@@ -124,7 +114,6 @@ object M3u8 {
             rest = line
             relative = true
         }
-        // The common case without a temporary per component: `../<clean path>` (or a clean absolute path).
         if (relative && rest.startsWith("../") && isClean(rest, 3)) return rest.substring(3)
         if (!relative && isClean(rest, 0)) return rest
         val segments = ArrayList<String>()
@@ -140,7 +129,6 @@ object M3u8 {
         return segments.takeIf { it.isNotEmpty() }?.joinToString("/")
     }
 
-    /** Whether [value] from index [from] on is non-empty and none of its `/`-separated components is empty, `.` or `..`. */
     private fun isClean(value: String, from: Int): Boolean {
         if (from >= value.length) return false
         var start = from
@@ -155,10 +143,8 @@ object M3u8 {
         }
     }
 
-    /** Entry line for a library-relative path: relative to `Playlists/`, not URL-encoded. */
     fun entryLine(path: String): String = "../$path"
 
-    /** Whether a library-relative path can be a playlist entry: no component may contain a line break. */
     fun canWrite(path: String): Boolean = !LibraryFormat.hasLineBreak(path)
 
     fun entryFor(track: Track): PlaylistEntry = PlaylistEntry(path = track.path, raw = entryLine(track.path), extinf = extinf(track))

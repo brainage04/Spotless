@@ -36,9 +36,7 @@ Options:
   -h, --help          print this help and exit";
 
 fn main() -> glib::ExitCode {
-    // GLib, mpv and the helper threads would otherwise each get a malloc
-    // arena of their own; two arenas keep resident memory down at no
-    // measurable cost for an app this size.
+    // Cap glibc to 2 arenas so GLib, mpv, and helper threads do not bloat RSS.
     // SAFETY: called before any other thread exists.
     unsafe { libc::mallopt(libc::M_ARENA_MAX, 2) };
     spotless_core::fsx::raise_fd_limit();
@@ -89,8 +87,6 @@ fn main() -> glib::ExitCode {
         }
         let app = App::new(gtk_app, config);
         mpris::start(&app);
-        // Logging out or `systemctl stop` sends SIGTERM: save the queue and
-        // position and stop the downloader first, like quitting does.
         for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
             let a = app.clone();
             glib_unix::unix_signal_add_local_once(signal, move || a.quit());
@@ -104,14 +100,11 @@ fn main() -> glib::ExitCode {
 
     let inst = instance.clone();
     application.connect_shutdown(move |_| {
-        // Whatever ended the main loop, write queued playlist edits and
-        // never leave the worker behind.
         if let Some(app) = inst.borrow().as_ref() {
             app.store.flush(store::FLUSH_WAIT);
             app.downloader.stop_blocking();
         }
     });
 
-    // Arguments were handled above; GApplication must not see them.
     application.run_with_args(&[std::env::args().next().unwrap_or_default()])
 }

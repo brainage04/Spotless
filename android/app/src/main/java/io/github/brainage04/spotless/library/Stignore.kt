@@ -2,7 +2,6 @@ package io.github.brainage04.spotless.library
 
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
 import java.nio.file.NoSuchFileException
 
 /**
@@ -16,11 +15,6 @@ object Stignore {
     /** The rules from `docs/library-format.md`. */
     val RULES = listOf("(?d).~spotless-*")
 
-    /**
-     * Makes sure `<root>/.stignore` contains every rule in [RULES] (see [withRules]). Nothing is written when no rule is missing. A
-     * `.stignore` that is a symlink or not a regular file is refused with an [IOException], one over [Limits.MAX_STIGNORE_BYTES] with a
-     * [TooLargeException]. Returns whether the file was written.
-     */
     fun ensure(root: File): Boolean {
         val file = File(root, FILE_NAME)
         val text = withRules(read(file)) ?: return false
@@ -39,7 +33,6 @@ object Stignore {
             var start = 0
             for (i in 0..existing.size) {
                 if (i < existing.size && existing[i] != '\n'.code.toByte()) continue
-                // Only a line holding a missing rule's bytes can be that rule after trimming; others are not decoded.
                 if (missing.any { contains(existing, start, i, it) }) {
                     missing -= LibraryFormat.trimWhiteSpace(String(existing, start, i - start, Charsets.UTF_8))
                 }
@@ -58,7 +51,6 @@ object Stignore {
         return text.toByteArray()
     }
 
-    /** Whether `bytes[from, to)` contains [rule] (ASCII). */
     private fun contains(bytes: ByteArray, from: Int, to: Int, rule: String): Boolean {
         val last = to - rule.length
         var at = from
@@ -71,7 +63,6 @@ object Stignore {
         return false
     }
 
-    /** The file's bytes, or null when it does not exist. Never follows a symlink. */
     private fun read(file: File): ByteArray? =
         try {
             Limits.readBytes(file, Limits.MAX_STIGNORE_BYTES, followLinks = false)

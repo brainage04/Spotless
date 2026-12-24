@@ -38,15 +38,10 @@ data class PlayerUiState(
     val currentPath: String?
         get() = current?.let(QueueItems::path)
 
-    /** Pause is offered while playback is requested and can continue (not after the queue ended or failed). */
     val showPause: Boolean
         get() = playWhenReady && (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
 }
 
-/**
- * The app's [MediaController] to [PlaybackService]. Shuffle is implemented here by reordering the queue (the context order is remembered to
- * undo it), so the queue screen always shows the real play order and "Play next" really plays next.
- */
 class PlayerConnection(private val context: Context, private val state: PlaybackState) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
@@ -93,7 +88,6 @@ class PlayerConnection(private val context: Context, private val state: Playback
         _ui.update { it.copy(connected = false) }
     }
 
-    /** Runs [action] on the main thread (MediaController's application thread) once connected. */
     private fun withController(action: (MediaController) -> Unit) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             scope.launch { withController(action) }
@@ -134,7 +128,6 @@ class PlayerConnection(private val context: Context, private val state: Playback
         }
     }
 
-    /** Plays [tracks] as a context from [startIndex]; a negative index with shuffle starts at a random track. */
     fun play(root: File, tracks: List<Track>, startIndex: Int, shuffle: Boolean? = null) {
         if (tracks.isEmpty()) return
         val shuffled = shuffle ?: state.shuffle
@@ -195,7 +188,6 @@ class PlayerConnection(private val context: Context, private val state: Playback
         state.originalOrder = state.originalOrder - id
     }
 
-    /** Removes every queue entry for a deleted file. */
     fun removePath(path: String) = withController { player ->
         for (index in player.mediaItemCount - 1 downTo 0) {
             if (QueueItems.path(player.getMediaItemAt(index)) == path) removeAt(index)
@@ -263,7 +255,6 @@ class PlayerConnection(private val context: Context, private val state: Playback
                     val at = order.indexOfFirst { QueueItems.id(it) == QueueItems.id(currentItem) }
                     if (at < 0) emptyList<MediaItem>() to order else order.take(at) to order.drop(at + 1)
                 }
-            // Keep the playing item in place so playback is not interrupted.
             if (current + 1 < count) player.removeMediaItems(current + 1, count)
             if (current > 0) player.removeMediaItems(0, current)
             if (after.isNotEmpty()) player.addMediaItems(1, after)

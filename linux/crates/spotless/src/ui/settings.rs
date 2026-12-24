@@ -80,9 +80,6 @@ pub fn page(app: &Rc<App>) -> Page {
             }
         });
     });
-    // The entry's own handler gets the entry as its argument: a captured
-    // reference would keep the entry (and its text field) alive after the
-    // page is gone.
     let apply_path = {
         let a = app.clone();
         Rc::new(move |e: &gtk::Entry| {

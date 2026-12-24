@@ -14,7 +14,6 @@ macro_rules! fuzz_pub {
     };
 }
 
-/// Declares modules public with the `fuzzing` feature, private without it.
 macro_rules! fuzz_pub_mod {
     ($($name:ident),*) => {
         $(
@@ -38,7 +37,6 @@ pub mod signals;
 pub mod tools;
 fuzz_pub_mod!(child, netguard, spotify, ytdlp);
 
-// Defined after the modules, which import it by path (`use crate::log`).
 macro_rules! log {
     ($($arg:tt)*) => { eprintln!($($arg)*) };
 }
