@@ -113,6 +113,7 @@ android {
     // JUnit 5 for the Jazzer fuzz tests; the vintage engine runs the JUnit 4 tests.
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
+        unitTests.isIncludeAndroidResources = true
         // The stress test generates its library in one test and uses it in the next; the orchestrator runs each test in a process of its
         // own, so the app is measured without the generator's garbage and writes (HostileLibraryTest).
         if (providers.gradleProperty("stress").isPresent) execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -193,6 +194,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
     testImplementation(libs.jazzer.junit)
@@ -207,6 +210,7 @@ dependencies {
     androidTestUtil(libs.androidx.test.orchestrator)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.leakcanary.android)
     baselineProfile(project(":baselineprofile"))
 }

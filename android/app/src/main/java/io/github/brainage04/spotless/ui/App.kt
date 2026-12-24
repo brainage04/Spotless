@@ -60,6 +60,7 @@ import io.github.brainage04.spotless.ui.screens.QueueScreen
 import io.github.brainage04.spotless.ui.screens.SearchScreen
 import io.github.brainage04.spotless.ui.screens.SettingsScreen
 import io.github.brainage04.spotless.ui.screens.SyncthingSetupScreen
+import io.github.brainage04.spotless.ui.theme.Background
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 
 @Composable
@@ -118,9 +119,11 @@ fun App(viewModel: AppViewModel, finish: () -> Unit) {
     }
 }
 
+private const val NAV_BAR_ALPHA = 0.94f
+
 @Composable
 private fun BottomBar(viewModel: AppViewModel) {
-    NavigationBar(containerColor = Color(0xF0101010), tonalElevation = 0.dp) {
+    NavigationBar(containerColor = Background.copy(alpha = NAV_BAR_ALPHA), tonalElevation = 0.dp) {
         Tab.entries.forEach { tab ->
             NavigationBarItem(
                 selected = viewModel.tab == tab,
@@ -139,8 +142,8 @@ private fun BottomBar(viewModel: AppViewModel) {
                 label = { Text(tab.label) },
                 colors =
                     NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White,
-                        selectedTextColor = Color.White,
+                        selectedIconColor = MaterialTheme.colorScheme.onBackground,
+                        selectedTextColor = MaterialTheme.colorScheme.onBackground,
                         unselectedIconColor = TextSecondary,
                         unselectedTextColor = TextSecondary,
                         indicatorColor = Color.Transparent,
@@ -216,7 +219,10 @@ private fun AddToPlaylistDialog(tracks: List<Track>, viewModel: AppViewModel, on
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(48.dp).background(Color(0xFF333333)), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(AppIcons.Add, null)
                         }
                         Spacer(Modifier.width(12.dp))
