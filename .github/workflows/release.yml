@@ -1,9 +1,9 @@
 name: Release
 
 # On a v* tag: builds every package, install-tests each one in a clean
-# environment and publishes them with SHA256SUMS as a GitHub Release.
-# Pushes and pull requests that touch the packaging run the same builds and
-# tests without publishing.
+# environment and in full distribution VMs, and publishes them with SHA256SUMS
+# as a GitHub Release. Pushes to main and PRs that touch the packaging run
+# the same builds and tests without publishing.
 #
 # Android signing: the android-signed job runs only for v* tags, in the GitHub
 # environment `release` (deployment rule: tags matching v* only), which holds
@@ -17,7 +17,7 @@ name: Release
 on:
   push:
     tags: ['v*']
-    branches: ['**']
+    branches: [main]
     paths:
       - packaging/**
       - .github/workflows/release.yml
@@ -39,7 +39,7 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
-  APP_ID: io.github.brainage04.TuneMesh
+  APP_ID: io.github.brainage04.Spotless
 
 # bash -eo pipefail for every run step (GitHub's default for steps without a
 # shell is bash -e, where a failing command before a pipe goes unnoticed).
@@ -104,12 +104,12 @@ jobs:
           "$apksigner" rotate --out "$keys/lineage" \
             --old-signer --ks "$keys/old.jks" --ks-pass pass:pass-old \
             --new-signer --ks "$keys/new.jks" --ks-pass pass:pass-new
-          cp "dist/TuneMesh-$VERSION-unsigned.apk" "$keys/unsigned.apk"
+          cp "dist/Spotless-$VERSION-unsigned.apk" "$keys/unsigned.apk"
           ANDROID_KEYSTORE_B64=$(base64 -w0 "$keys/new.jks") ANDROID_STORE_PASSWORD=pass-new \
             ANDROID_KEY_ALIAS=new ANDROID_KEY_PASSWORD=pass-new \
             ANDROID_LINEAGE_B64=$(base64 -w0 "$keys/lineage") packaging/ci/android-release.sh sign
-          "$apksigner" lineage --in "dist/TuneMesh-$VERSION.apk" --print-certs | grep 'CN=throwaway old' >/dev/null
-          cp "$keys/unsigned.apk" "dist/TuneMesh-$VERSION-unsigned.apk"
+          "$apksigner" lineage --in "dist/Spotless-$VERSION.apk" --print-certs | grep 'CN=throwaway old' >/dev/null
+          cp "$keys/unsigned.apk" "dist/Spotless-$VERSION-unsigned.apk"
           # Expected to fail; GITHUB_ACTIONS unset keeps it from annotating the run.
           if env -u GITHUB_ACTIONS ANDROID_KEYSTORE_B64="$(base64 -w0 "$keys/new.jks")" \
               ANDROID_STORE_PASSWORD=pass-new ANDROID_KEY_ALIAS=new ANDROID_KEY_PASSWORD='' \
@@ -184,8 +184,8 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-            ./dist/tunemesh_*.deb xvfb xauth dbus libglib2.0-bin pulseaudio pulseaudio-utils
-          dpkg -L tunemesh >installed.txt
+            ./dist/spotless_*.deb xvfb xauth dbus libglib2.0-bin pulseaudio pulseaudio-utils
+          dpkg -L spotless >installed.txt
           cat installed.txt
           dpkg-query -W libmpv2 libgtk-4-1 libadwaita-1-0 ffmpeg
       - name: Licence notices
@@ -196,7 +196,7 @@ jobs:
         run: dbus-run-session -- packaging/ci/playback.sh
       - name: Uninstall
         run: |
-          apt-get purge -yq tunemesh
+          apt-get purge -yq spotless
           packaging/ci/check-removed.sh installed.txt
 
   test-user-service:
@@ -212,41 +212,41 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq ./dist/tunemesh_*.deb
-      - name: Run tunemesh-worker as a user service
+          sudo apt-get install -yq ./dist/spotless_*.deb
+      - name: Run spotless-worker as a user service
         run: |
           sudo loginctl enable-linger "$USER"
           XDG_RUNTIME_DIR=/run/user/$(id -u)
           export XDG_RUNTIME_DIR
           for _ in $(seq 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
-          mkdir -p ~/.config/tunemesh ~/Music/Test/.tunemesh/requests
-          echo 'library_path = "~/Music/Test"' >~/.config/tunemesh/config.toml
+          mkdir -p ~/.config/spotless ~/Music/Test/.spotless/requests
+          echo 'library_path = "~/Music/Test"' >~/.config/spotless/config.toml
           systemctl --user daemon-reload
-          systemctl --user enable --now tunemesh-worker
+          systemctl --user enable --now spotless-worker
           sleep 15
-          journalctl --user -u tunemesh-worker --no-pager || true
-          systemctl --user status tunemesh-worker --no-pager
-          systemctl --user is-active tunemesh-worker
-          systemctl --user disable --now tunemesh-worker
+          journalctl --user -u spotless-worker --no-pager || true
+          systemctl --user status spotless-worker --no-pager
+          systemctl --user is-active spotless-worker
+          systemctl --user disable --now spotless-worker
       # install.sh with a prefix full of characters that are special to the
       # shell, sed and systemd: the unit must verify and actually start.
       - name: User service from an awkward install.sh prefix
         run: |
           XDG_RUNTIME_DIR=/run/user/$(id -u)
           export XDG_RUNTIME_DIR
-          prefix="$HOME/Tune Mesh 100% |&\$x;*"
+          prefix="$HOME/Spotless 100% |&\$x;*"
           packaging/linux/install.sh --prefix "$prefix" --bin-dir /usr/bin
-          unit="$prefix/lib/systemd/user/tunemesh-worker.service"
+          unit="$prefix/lib/systemd/user/spotless-worker.service"
           grep '^ExecStart=' "$unit"
           systemd-analyze --user verify "$unit"
           systemctl --user link "$unit"
-          systemctl --user start tunemesh-worker
+          systemctl --user start spotless-worker
           sleep 5
-          systemctl --user status tunemesh-worker --no-pager
-          systemctl --user show -p ExecStart tunemesh-worker | grep -F "$prefix/bin/tunemesh-worker"
-          systemctl --user is-active tunemesh-worker
-          systemctl --user stop tunemesh-worker
-          systemctl --user disable tunemesh-worker
+          systemctl --user status spotless-worker --no-pager
+          systemctl --user show -p ExecStart spotless-worker | grep -F "$prefix/bin/spotless-worker"
+          systemctl --user is-active spotless-worker
+          systemctl --user stop spotless-worker
+          systemctl --user disable spotless-worker
           packaging/linux/install.sh --prefix "$prefix" --uninstall
           test -z "$(find "$prefix" -type f)"
           # Paths systemd cannot run are refused before anything is installed.
@@ -254,8 +254,8 @@ jobs:
           test ! -e "$HOME/quote'd"
       - name: Uninstall
         run: |
-          dpkg -L tunemesh >installed.txt
-          sudo apt-get purge -yq tunemesh
+          dpkg -L spotless >installed.txt
+          sudo apt-get purge -yq spotless
           packaging/ci/check-removed.sh installed.txt
 
   test-rpm:
@@ -276,9 +276,9 @@ jobs:
           path: dist
       - name: Install
         run: |
-          rpm=$(ls dist/tunemesh-[0-9]*.x86_64.rpm)
+          rpm=$(ls dist/spotless-[0-9]*.x86_64.rpm)
           dnf install -y "$rpm" /usr/bin/xvfb-run /usr/bin/xauth /usr/bin/dbus-run-session
-          rpm -ql tunemesh >installed.txt
+          rpm -ql spotless >installed.txt
           cat installed.txt
       - name: Licence notices
         run: packaging/ci/check-licences.sh rpm /
@@ -286,7 +286,7 @@ jobs:
         run: packaging/ci/smoke.sh
       - name: Uninstall
         run: |
-          dnf remove -y tunemesh
+          dnf remove -y spotless
           packaging/ci/check-removed.sh installed.txt
 
   test-arch:
@@ -300,21 +300,21 @@ jobs:
           name: pkg-arch-x86_64
           path: dist
       - run: pacman -Syu --noconfirm xorg-server-xvfb xorg-xauth
-      - name: tunemesh (source build)
+      - name: spotless (source build)
         run: |
-          pacman -U --noconfirm dist/tunemesh-[0-9]*.pkg.tar.zst
-          pacman -Qlq tunemesh >installed.txt
+          pacman -U --noconfirm dist/spotless-[0-9]*.pkg.tar.zst
+          pacman -Qlq spotless >installed.txt
           packaging/ci/check-licences.sh arch /
           packaging/ci/smoke.sh
-          pacman -Rns --noconfirm tunemesh
+          pacman -Rns --noconfirm spotless
           packaging/ci/check-removed.sh installed.txt
-      - name: tunemesh-bin
+      - name: spotless-bin
         run: |
-          pacman -U --noconfirm dist/tunemesh-bin-*.pkg.tar.zst
-          pacman -Qlq tunemesh-bin >installed.txt
+          pacman -U --noconfirm dist/spotless-bin-*.pkg.tar.zst
+          pacman -Qlq spotless-bin >installed.txt
           packaging/ci/check-licences.sh arch /
           packaging/ci/smoke.sh
-          pacman -Rns --noconfirm tunemesh-bin
+          pacman -Rns --noconfirm spotless-bin
           packaging/ci/check-removed.sh installed.txt
 
   test-appimage:
@@ -357,25 +357,25 @@ jobs:
           path: dist
       - name: Smoke test
         run: |
-          appimage=$(ls "$PWD"/dist/TuneMesh-*.AppImage)
+          appimage=$(ls "$PWD"/dist/Spotless-*.AppImage)
           chmod +x "$appimage"
           APP="$appimage" WORKER="$appimage worker" packaging/ci/smoke.sh
       - name: Playback through the bundled libmpv
-        run: APP="$(ls "$PWD"/dist/TuneMesh-*.AppImage)" dbus-run-session -- packaging/ci/playback.sh
+        run: APP="$(ls "$PWD"/dist/Spotless-*.AppImage)" dbus-run-session -- packaging/ci/playback.sh
       - name: Wayland-only session (headless sway, no X server)
         if: ${{ !matrix.image }}
         run: |
           sudo apt-get install -yq sway
-          APP="$(ls "$PWD"/dist/TuneMesh-*.AppImage)" packaging/ci/wayland-launch.sh
+          APP="$(ls "$PWD"/dist/Spotless-*.AppImage)" packaging/ci/wayland-launch.sh
       - name: Licence notices
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir unpacked && cd unpacked
-          "$(ls ../dist/TuneMesh-*.AppImage)" --appimage-extract >/dev/null
+          "$(ls ../dist/Spotless-*.AppImage)" --appimage-extract >/dev/null
           ../packaging/ci/check-licences.sh appimage squashfs-root
           # The copy attached to the release matches the one inside (no cmp on Fedora).
-          test "$(cat squashfs-root/usr/share/licenses/tunemesh/THIRD-PARTY-SOURCES.md)" = \
+          test "$(cat squashfs-root/usr/share/licenses/spotless/THIRD-PARTY-SOURCES.md)" = \
             "$(cat "../dist/THIRD-PARTY-SOURCES-AppImage-$ARCH.md")"
 
   test-flatpak:
@@ -391,7 +391,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -yq flatpak xvfb pulseaudio pulseaudio-utils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive dist/TuneMesh-*.flatpak
+          flatpak install --user -y --noninteractive dist/Spotless-*.flatpak
           flatpak info --user "$APP_ID"
       - name: Licence notices
         run: |
@@ -400,11 +400,11 @@ jobs:
             "$(cat dist/THIRD-PARTY-SOURCES-Flatpak-x86_64.md)"
       - name: Smoke test
         run: |
-          APP="flatpak run $APP_ID" WORKER="flatpak run --command=tunemesh-worker $APP_ID" \
-            LIB_PARENT="$HOME/Music/TuneMesh" packaging/ci/smoke.sh
+          APP="flatpak run $APP_ID" WORKER="flatpak run --command=spotless-worker $APP_ID" \
+            LIB_PARENT="$HOME/Music/Spotless" packaging/ci/smoke.sh
       - name: Playback
         run: |
-          APP="flatpak run $APP_ID" LIB_PARENT="$HOME/Music/TuneMesh" \
+          APP="flatpak run $APP_ID" LIB_PARENT="$HOME/Music/Spotless" \
             CONFIG_HOME="$HOME/.var/app/$APP_ID/config" dbus-run-session -- packaging/ci/playback.sh
       - name: Uninstall
         run: |
@@ -432,12 +432,12 @@ jobs:
       - name: Install
         run: |
           sudo apt-get update -q && sudo apt-get install -yq xvfb pulseaudio pulseaudio-utils
-          sudo snap install --dangerous dist/tunemesh_*.snap
-          sudo snap connect tunemesh:syncthing-config
-          snap connections tunemesh
+          sudo snap install --dangerous dist/spotless_*.snap
+          sudo snap connect spotless:syncthing-config
+          snap connections spotless
           snap list
       - name: Licence notices
-        run: packaging/ci/check-licences.sh snap /snap/tunemesh/current
+        run: packaging/ci/check-licences.sh snap /snap/spotless/current
       - name: Smoke test
         # snap run needs the user's systemd and session bus, as on a desktop.
         run: |
@@ -445,20 +445,18 @@ jobs:
           XDG_RUNTIME_DIR=/run/user/$(id -u)
           export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
           for _ in $(seq 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
-          APP=/snap/bin/tunemesh WORKER=/snap/bin/tunemesh.worker SESSION_BUS=user \
+          APP=/snap/bin/spotless WORKER=/snap/bin/spotless.worker SESSION_BUS=user \
             LIB_PARENT="$HOME/Music" packaging/ci/smoke.sh
-          APP=/snap/bin/tunemesh LIB_PARENT="$HOME/Music" \
-            CONFIG_HOME="$HOME/snap/tunemesh/current/.config" packaging/ci/playback.sh
+          APP=/snap/bin/spotless LIB_PARENT="$HOME/Music" \
+            CONFIG_HOME="$HOME/snap/spotless/current/.config" packaging/ci/playback.sh
       - name: Uninstall
         run: |
-          sudo snap remove --purge tunemesh
-          if snap list tunemesh 2>/dev/null; then exit 1; fi
-          test ! -e "$HOME/snap/tunemesh"
+          sudo snap remove --purge spotless
+          if snap list spotless 2>/dev/null; then exit 1; fi
+          test ! -e "$HOME/snap/spotless"
 
-  # Tests the packages in full distribution VMs (vm.yml); on tags only here,
-  # since it is slow (vm.yml also runs on its own).
+  # Tests the packages in full distribution VMs.
   vm:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     uses: ./.github/workflows/vm.yml
     with:
@@ -476,6 +474,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only the release notes (docs/release-notes/<tag>.md, which the
+      # build's version job checked exist).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: docs/release-notes
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pkg-*
@@ -491,5 +495,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
+          # The notes file first; GitHub's generated list of changes follows.
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "TuneMesh $VERSION" --generate-notes dist/*
+            --title "Spotless $VERSION" --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" \
+            --generate-notes dist/*

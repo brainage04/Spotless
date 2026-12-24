@@ -7,10 +7,10 @@ name: VM tests
 # MPRIS, then uninstall. One distribution per job, each on its own runner;
 # packaging/vm/README.md has the details and the local runner.
 #
-# Runs on a weekly schedule, by hand, and on pushes and pull requests that
-# touch the packaging, the NixOS module or playback; then it builds the
-# packages itself (build.yml). On v* tags the Release workflow calls it with
-# the packages it built (prebuilt: true), and publishing waits for it.
+# Runs on a weekly schedule, by hand, and on pushes to main and PRs that touch
+# the NixOS module or playback. Then it builds the packages itself (build.yml).
+# The Release workflow calls it with the packages it built (prebuilt: true)
+# when the packaging changes and on v* tags, where publishing waits for it.
 on:
   workflow_call:
     inputs:
@@ -27,20 +27,16 @@ on:
         type: string
         default: ''
   push:
-    branches: ['**']
+    branches: [main]
     paths:
-      - packaging/**
-      - .github/workflows/vm.yml
       - flake.nix
-      - linux/crates/tunemesh/src/mpv.rs
-      - linux/crates/tunemesh/src/player.rs
+      - linux/crates/*/src/mpv.rs
+      - linux/crates/*/src/player.rs
   pull_request:
     paths:
-      - packaging/**
-      - .github/workflows/vm.yml
       - flake.nix
-      - linux/crates/tunemesh/src/mpv.rs
-      - linux/crates/tunemesh/src/player.rs
+      - linux/crates/*/src/mpv.rs
+      - linux/crates/*/src/player.rs
 
 permissions:
   contents: read
@@ -74,20 +70,20 @@ jobs:
         include:
           - distro: ubuntu-24.04
             artifacts: '{pkg-deb-x86_64,pkg-appimage-x86_64,pkg-snap-x86_64}'
-            packages: tunemesh_*_amd64.deb TuneMesh-*-x86_64.AppImage tunemesh_*_amd64.snap
+            packages: spotless_*_amd64.deb Spotless-*-x86_64.AppImage spotless_*_amd64.snap
           # The 24.04-built packages on the newer LTS.
           - distro: ubuntu-26.04
             artifacts: '{pkg-deb-x86_64,pkg-appimage-x86_64,pkg-snap-x86_64}'
-            packages: tunemesh_*_amd64.deb TuneMesh-*-x86_64.AppImage tunemesh_*_amd64.snap
+            packages: spotless_*_amd64.deb Spotless-*-x86_64.AppImage spotless_*_amd64.snap
           - distro: debian-13
             artifacts: pkg-deb-x86_64
-            packages: tunemesh_*_amd64.deb
+            packages: spotless_*_amd64.deb
           - distro: fedora
             artifacts: '{pkg-rpm-x86_64,pkg-flatpak-x86_64}'
-            packages: tunemesh-[0-9]*.x86_64.rpm TuneMesh-*-x86_64.flatpak
+            packages: spotless-[0-9]*.x86_64.rpm Spotless-*-x86_64.flatpak
           - distro: arch
             artifacts: pkg-arch-x86_64
-            packages: tunemesh-[0-9]*.pkg.tar.zst tunemesh-bin-[0-9]*.pkg.tar.zst
+            packages: spotless-[0-9]*.pkg.tar.zst spotless-bin-[0-9]*.pkg.tar.zst
     env:
       DISTRO: ${{ matrix.distro }}
       PACKAGES: ${{ matrix.packages }}

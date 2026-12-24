@@ -1,0 +1,11 @@
+pub mod downloads;
+pub mod menu;
+pub mod nowplaying;
+pub mod pages;
+pub mod queue;
+pub mod rows;
+pub mod settings;
+pub mod setup;
+pub mod sidebar;
+pub mod tracklist;
+pub mod widgets;
