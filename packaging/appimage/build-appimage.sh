@@ -169,6 +169,6 @@ rm "$appdir/sources.tmp"
 cp "$sources" "$out/THIRD-PARTY-SOURCES-AppImage-$arch.md"
 
 export LDAI_OUTPUT="$out/Spotless-$version-$arch.AppImage"
-export LDAI_UPDATE_INFORMATION="gh-releases-zsync|brainage04|TuneMesh|latest|Spotless-*-$arch.AppImage.zsync"
+export LDAI_UPDATE_INFORMATION="gh-releases-zsync|brainage04|Spotless|latest|Spotless-*-$arch.AppImage.zsync"
 linuxdeploy --appdir "$appdir" --output appimage
 ls -l "$out"
