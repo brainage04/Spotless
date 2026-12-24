@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code)] // The adapter includes whole app modules and drives only part of them.
 #[cfg(not(test))]
 compile_error!("adapter requires cfg(test)");
 extern crate self as gtk;

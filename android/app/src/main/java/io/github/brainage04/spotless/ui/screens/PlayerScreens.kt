@@ -316,7 +316,7 @@ private fun QueueRow(item: MediaItem, track: Track?, index: Int, isCurrent: Bool
         Column(Modifier.weight(1f)) {
             Text(
                 Limits.shownLine(item.title()),
-                color = if (isCurrent) Accent else Color.White,
+                color = if (isCurrent) Accent else MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

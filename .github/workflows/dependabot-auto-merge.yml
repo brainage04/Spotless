@@ -2,8 +2,8 @@ name: Dependabot auto-merge
 
 # Minor and patch updates from Dependabot merge on their own once the checks required by the "Require checks"
 # ruleset on main have passed. Major updates stay open for review. pull_request_target runs this file from the
-# default branch with a write token. It never checks out the pull request's code. GitHub blocks pull_request_target
-# in public repositories unless an Actions policy allows it, so the repository has a policy for this file.
+# default branch with a write token. It never checks out the PR's code. GitHub blocks pull_request_target
+# in public repos unless an Actions policy allows it, so the repo has a policy for this file.
 on: pull_request_target
 
 permissions:

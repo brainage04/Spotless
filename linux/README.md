@@ -36,7 +36,7 @@ store implementations without opening a window. It checks cross-process
 playlist edits, queue ordering, saved queues, library cache refreshes, root
 switches during scans and playlist conflict merges.
 
-Install Bun, then run these commands from the repository root:
+Install Bun, then run these commands from the repo root:
 
 ```sh
 cd linux/tests/tear
