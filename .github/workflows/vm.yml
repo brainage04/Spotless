@@ -7,10 +7,10 @@ name: VM tests
 # MPRIS, then uninstall. One distribution per job, each on its own runner;
 # packaging/vm/README.md has the details and the local runner.
 #
-# Runs on a weekly schedule, by hand, and on pushes and pull requests that
-# touch the packaging, the NixOS module or playback; then it builds the
-# packages itself (build.yml). On v* tags the Release workflow calls it with
-# the packages it built (prebuilt: true), and publishing waits for it.
+# Runs on a weekly schedule, by hand, and on pushes to main and PRs that touch
+# the NixOS module or playback. Then it builds the packages itself (build.yml).
+# The Release workflow calls it with the packages it built (prebuilt: true)
+# when the packaging changes and on v* tags, where publishing waits for it.
 on:
   workflow_call:
     inputs:
@@ -27,20 +27,16 @@ on:
         type: string
         default: ''
   push:
-    branches: ['**']
+    branches: [main]
     paths:
-      - packaging/**
-      - .github/workflows/vm.yml
       - flake.nix
-      - linux/crates/tunemesh/src/mpv.rs
-      - linux/crates/tunemesh/src/player.rs
+      - linux/crates/*/src/mpv.rs
+      - linux/crates/*/src/player.rs
   pull_request:
     paths:
-      - packaging/**
-      - .github/workflows/vm.yml
       - flake.nix
-      - linux/crates/tunemesh/src/mpv.rs
-      - linux/crates/tunemesh/src/player.rs
+      - linux/crates/*/src/mpv.rs
+      - linux/crates/*/src/player.rs
 
 permissions:
   contents: read
