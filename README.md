@@ -30,7 +30,7 @@ Windows, macOS and iOS are not supported.
 ## Install
 
 Download the file for your system from the
-[latest release](https://github.com/brainage04/TuneMesh/releases/latest)
+[latest release](https://github.com/brainage04/Spotless/releases/latest)
 (replace `<version>` and `<arch>` below with the file's name). Each package
 contains the app and the downloader.
 
@@ -42,7 +42,7 @@ contains the app and the downloader.
 | Any distribution: Flatpak (x86_64) | `flatpak install --user ./Spotless-<version>-x86_64.flatpak` |
 | Any distribution: Snap (amd64, arm64) | `sudo snap install --dangerous ./spotless_<version>_<arch>.snap` |
 | Any distribution: AppImage (x86_64, aarch64) | `chmod +x Spotless-<version>-<arch>.AppImage`, then run it |
-| Nix / NixOS | `nix profile install github:brainage04/TuneMesh` |
+| Nix / NixOS | `nix profile install github:brainage04/Spotless` |
 | Android 11+ | Install `Spotless-<version>.apk`, or add this repository to [Obtainium](https://obtainium.imranr.dev) for updates |
 
 Notes:
@@ -74,7 +74,7 @@ Notes:
 
 ```nix
 # flake inputs
-inputs.spotless.url = "github:brainage04/TuneMesh";
+inputs.spotless.url = "github:brainage04/Spotless";
 
 # NixOS: the app, plus the downloader as a user service (optional)
 environment.systemPackages = [ inputs.spotless.packages.${pkgs.system}.spotless ];

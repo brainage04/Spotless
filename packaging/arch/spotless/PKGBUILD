@@ -4,14 +4,14 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='Music player for a Syncthing-shared library, with a yt-dlp download worker'
 arch=(x86_64 aarch64)
-url='https://github.com/brainage04/TuneMesh'
+url='https://github.com/brainage04/Spotless'
 license=(MIT Apache-2.0 BSD-3-Clause CC0-1.0 CDLA-Permissive-2.0 ISC MPL-2.0 Unicode-3.0)
 depends=(gtk4 libadwaita mpv ffmpeg hicolor-icon-theme glibc gcc-libs glib2)
 makedepends=(cargo)
 optdepends=('syncthing: keeps the library in sync between devices')
 conflicts=(spotless-bin)
 options=(!lto !debug)
-source=("https://github.com/brainage04/TuneMesh/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+source=("https://github.com/brainage04/Spotless/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {

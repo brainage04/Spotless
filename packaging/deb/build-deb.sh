@@ -48,7 +48,7 @@ doc=$root/usr/share/doc/spotless
 mkdir -p "$doc"
 {
     echo "Spotless"
-    echo "Source: https://github.com/brainage04/TuneMesh"
+    echo "Source: https://github.com/brainage04/Spotless"
     echo
     cat "$root/usr/share/licenses/spotless/LICENSE"
     echo
@@ -75,7 +75,7 @@ Depends: $shlibs, libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5), ffmpeg
 Recommends: syncthing
 Section: sound
 Priority: optional
-Homepage: https://github.com/brainage04/TuneMesh
+Homepage: https://github.com/brainage04/Spotless
 Description: music player for a Syncthing-shared library
  Spotless plays a music library that lives in one Syncthing folder shared
  between your devices, and downloads new songs into it with yt-dlp

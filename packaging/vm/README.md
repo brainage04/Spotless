@@ -64,10 +64,10 @@ metadata, `pw-dump`, screenshot, the serial console) end up in
 GitHub-hosted runner, with a 30 minute timeout; the NixOS job runs
 `nix build .#checks.x86_64-linux.worker-module`. It runs weekly, by hand
 (optionally on the packages of an earlier run: input `run-id`), and on pushes
-and pull requests touching `packaging/**`, the workflow, `flake.nix`, or the
-app's `mpv.rs` and `player.rs`; those runs build the packages through
-`build.yml`. On `v*` tags the Release workflow calls it with its own packages
-and publishes only when it passes.
+to `main` and PRs touching `flake.nix` or the app's `mpv.rs` and `player.rs`.
+Those runs build the packages through `build.yml`. The Release workflow calls
+it with its own packages when `packaging/**` or the release, build or VM
+workflow changes, and on `v*` tags, where it publishes only when it passes.
 
 Images are cached with `actions/cache` under a key made of the image URL and
 its checksum, and every download is checked against it. Logs are uploaded

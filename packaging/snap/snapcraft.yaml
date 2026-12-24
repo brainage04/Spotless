@@ -29,8 +29,8 @@ base: core24
 grade: stable
 confinement: strict
 icon: linux/data/io.github.brainage04.Spotless.svg
-website: https://github.com/brainage04/TuneMesh
-source-code: https://github.com/brainage04/TuneMesh
+website: https://github.com/brainage04/Spotless
+source-code: https://github.com/brainage04/Spotless
 platforms:
   amd64:
   arm64:

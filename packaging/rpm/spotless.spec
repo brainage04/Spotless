@@ -12,7 +12,7 @@ Release:        1%{?dist}
 Summary:        Music player for a Syncthing-shared library
 # Spotless is MIT; the rest covers the statically linked Rust crates.
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND MPL-2.0 AND Unicode-3.0
-URL:            https://github.com/brainage04/TuneMesh
+URL:            https://github.com/brainage04/Spotless
 Source0:        %{name}-%{version}.tar.gz
 Source1:        %{name}-%{version}-vendor.tar.xz
 

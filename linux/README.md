@@ -415,7 +415,7 @@ The flake exports `nixosModules.worker`:
 
 ```nix
 {
-  inputs.spotless.url = "github:brainage04/TuneMesh";
+  inputs.spotless.url = "github:brainage04/Spotless";
   inputs.spotless.inputs.nixpkgs.follows = "nixpkgs";
 
   # in the host configuration:

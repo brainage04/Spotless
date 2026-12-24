@@ -36,9 +36,9 @@
     <binary>spotless</binary>
   </provides>
 
-  <url type="homepage">https://github.com/brainage04/TuneMesh</url>
-  <url type="bugtracker">https://github.com/brainage04/TuneMesh/issues</url>
-  <url type="vcs-browser">https://github.com/brainage04/TuneMesh</url>
+  <url type="homepage">https://github.com/brainage04/Spotless</url>
+  <url type="bugtracker">https://github.com/brainage04/Spotless/issues</url>
+  <url type="vcs-browser">https://github.com/brainage04/Spotless</url>
 
   <categories>
     <category>AudioVideo</category>
@@ -64,19 +64,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>An album with the play queue open</caption>
-      <image>https://raw.githubusercontent.com/brainage04/TuneMesh/main/docs/screenshots/album.png</image>
+      <image>https://raw.githubusercontent.com/brainage04/Spotless/main/docs/screenshots/album.png</image>
     </screenshot>
     <screenshot>
       <caption>Home: recently added albums and playlists</caption>
-      <image>https://raw.githubusercontent.com/brainage04/TuneMesh/main/docs/screenshots/home.png</image>
+      <image>https://raw.githubusercontent.com/brainage04/Spotless/main/docs/screenshots/home.png</image>
     </screenshot>
     <screenshot>
       <caption>Downloading songs and importing playlists</caption>
-      <image>https://raw.githubusercontent.com/brainage04/TuneMesh/main/docs/screenshots/downloads.png</image>
+      <image>https://raw.githubusercontent.com/brainage04/Spotless/main/docs/screenshots/downloads.png</image>
     </screenshot>
     <screenshot>
       <caption>Sharing the library with Syncthing in the setup assistant</caption>
-      <image>https://raw.githubusercontent.com/brainage04/TuneMesh/main/docs/screenshots/setup-syncthing.png</image>
+      <image>https://raw.githubusercontent.com/brainage04/Spotless/main/docs/screenshots/setup-syncthing.png</image>
     </screenshot>
   </screenshots>
 

@@ -17,11 +17,11 @@ $artifact under \`share/licenses/\` and \`share/doc/<package>/copyright\`.
 For every component under the GPL or LGPL, the exact corresponding source is
 listed below (URLs, versions and checksums). The same files are also
 available on request: open an issue at
-https://github.com/brainage04/TuneMesh/issues.
+https://github.com/brainage04/Spotless/issues.
 
 ## Spotless and its Rust crates
 
-- Spotless: https://github.com/brainage04/TuneMesh/releases/tag/v$version
+- Spotless: https://github.com/brainage04/Spotless/releases/tag/v$version
   (source tarball \`spotless-$version.tar.gz\` on that page). It also contains
   the build recipes for this $artifact under \`packaging/\`.
 - Rust crates statically linked into \`spotless\` and \`spotless-worker\`:
