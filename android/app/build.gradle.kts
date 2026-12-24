@@ -218,7 +218,7 @@ val fuzzTargets =
         "library.DownloadInputsFuzzTest" to listOf("pastedText", "sharedText"),
         "library.SanitizeFuzzTest" to listOf("component", "fileName"),
     )
-// Jazzer fuzzes on one thread, so this many targets run at once on a 4-core machine without slowing each other.
+// Targets that run at once.
 val fuzzLanes = 3
 val fuzzSeconds = providers.gradleProperty("fuzz.seconds").orElse("60")
 val fuzzTasks = fuzzTargets.flatMap { (testClass, methods) ->
