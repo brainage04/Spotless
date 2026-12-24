@@ -1,9 +1,10 @@
 name: Release
 
 # On a v* tag: builds every package, install-tests each one in a clean
-# environment and publishes them with SHA256SUMS as a GitHub Release.
-# Pushes and pull requests that touch the packaging run the same builds and
-# tests without publishing.
+# environment and in full distribution VMs, and publishes them with SHA256SUMS
+# as a GitHub Release. Pushes and pull requests that touch the packaging, the
+# NixOS module or playback run the same builds and tests without publishing.
+# A pull request from this repository is tested by its branch's push run.
 #
 # Android signing: the android-signed job runs only for v* tags, in the GitHub
 # environment `release` (deployment rule: tags matching v* only), which holds
@@ -23,12 +24,18 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/build.yml
       - .github/workflows/vm.yml
+      - flake.nix
+      - linux/crates/*/src/mpv.rs
+      - linux/crates/*/src/player.rs
   pull_request:
     paths:
       - packaging/**
       - .github/workflows/release.yml
       - .github/workflows/build.yml
       - .github/workflows/vm.yml
+      - flake.nix
+      - linux/crates/*/src/mpv.rs
+      - linux/crates/*/src/player.rs
   workflow_dispatch:
 
 permissions:
@@ -49,6 +56,7 @@ defaults:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository }}
     uses: ./.github/workflows/build.yml
 
   # Android, in two jobs: `android` builds the unsigned release APK and has no
@@ -455,10 +463,8 @@ jobs:
           if snap list tunemesh 2>/dev/null; then exit 1; fi
           test ! -e "$HOME/snap/tunemesh"
 
-  # Tests the packages in full distribution VMs (vm.yml); on tags only here,
-  # since it is slow (vm.yml also runs on its own).
+  # Tests the packages in full distribution VMs.
   vm:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     uses: ./.github/workflows/vm.yml
     with:

@@ -1,0 +1,13 @@
+name: CI for forks
+
+# CI runs on every push, so a pull request from this repository already has its
+# results. A fork's pushes don't run here, so its pull requests do.
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+    uses: ./.github/workflows/ci.yml
