@@ -2,8 +2,8 @@ name: Release
 
 # On a v* tag: builds every package, install-tests each one in a clean
 # environment and in full distribution VMs, and publishes them with SHA256SUMS
-# as a GitHub Release. Pushes to main and PRs that touch the packaging, the
-# NixOS module or playback run the same builds and tests without publishing.
+# as a GitHub Release. Pushes to main and PRs that touch the packaging run
+# the same builds and tests without publishing.
 #
 # Android signing: the android-signed job runs only for v* tags, in the GitHub
 # environment `release` (deployment rule: tags matching v* only), which holds
@@ -23,18 +23,12 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/build.yml
       - .github/workflows/vm.yml
-      - flake.nix
-      - linux/crates/*/src/mpv.rs
-      - linux/crates/*/src/player.rs
   pull_request:
     paths:
       - packaging/**
       - .github/workflows/release.yml
       - .github/workflows/build.yml
       - .github/workflows/vm.yml
-      - flake.nix
-      - linux/crates/*/src/mpv.rs
-      - linux/crates/*/src/player.rs
   workflow_dispatch:
 
 permissions:
