@@ -159,11 +159,11 @@ that shares it, then runs `gui_tests::screenshots` in a private headless
 sway and saves the output with grim. It runs in user, mount, UTS, PID and
 network namespaces (home shown as `/home/user`, host name `desktop-pc`, no
 network, nothing left running afterwards), so it touches neither your
-library nor your Syncthing. Two runs give the same pictures: the covers
-are fixed gradients, the app's clock is set to 2026-10-19 14:30 UTC with
-faketime, and Syncthing uses the throwaway key in
-`crates/spotless/scripts/screenshots-syncthing/`. The tools must come from
-the Nix store, as below: `/home` is hidden inside the namespaces.
+library nor your Syncthing. Two runs give the same pictures, except for the
+device ID and QR code of the setup picture, which are new each time: the
+covers are fixed gradients and the app's clock is set to 2026-10-19 14:30 UTC
+with faketime. The tools must come from the Nix store, as below: `/home` is
+hidden inside the namespaces.
 
 ```sh
 # from the repository root, through heavy on a shared machine (--mem 6G)

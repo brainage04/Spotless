@@ -10,9 +10,9 @@
 # whatever the script started ends with it. Never touches your library,
 # your Syncthing or your desktop.
 #
-# Two runs make the same pictures: the covers are fixed gradients, the app's
-# clock is set to 2026-10-19 14:30 UTC with faketime, and Syncthing uses the
-# throwaway key in screenshots-syncthing/ (so the same device ID and QR code).
+# Two runs make the same pictures, except for the device ID and QR code of the
+# setup picture, which are new each time: the covers are fixed gradients and the
+# app's clock is set to 2026-10-19 14:30 UTC with faketime.
 #
 # Run from the dev shell with the tools on PATH:
 #   nix develop -c nix shell --inputs-from . nixpkgs#sway nixpkgs#grim \
@@ -114,13 +114,8 @@ for album in "Velvet Static/Dusk Signals" "The Oscillators/Square Days" "Nova Fi
 done
 
 # ---- a throwaway Syncthing ------------------------------------------------
-# Its key is a fixed throwaway one, kept with this script, so the device ID
-# (and the QR code in the setup picture) is the same on every run; generate
-# keeps an existing key.
 st=$home/.local/state/syncthing
 mkdir -p "$st"
-cp "$scripts/screenshots-syncthing/cert.pem" "$scripts/screenshots-syncthing/key.pem" "$st/"
-chmod 600 "$st/key.pem"
 syncthing generate --home "$st" --no-port-probing >/dev/null 2>&1
 sed -i -e 's#<address>127.0.0.1:8384</address>#<address>127.0.0.1:18384</address>#' \
 	-e 's#<listenAddress>default</listenAddress>#<listenAddress>tcp://127.0.0.1:22999</listenAddress>#' \
