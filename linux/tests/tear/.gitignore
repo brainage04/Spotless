@@ -1,0 +1,4 @@
+node_modules/
+.tear-failures/
+.build/
+native/target/

@@ -3,8 +3,10 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 
 use lofty::prelude::*;
 use lofty::tag::{ItemKey, Tag};
@@ -15,7 +17,7 @@ use crate::limits::{
     self, MAX_ARTISTS, MAX_COVER_BYTES, MAX_DEPTH, MAX_DIR_ENTRIES, MAX_TAG_ITEM_BYTES,
     MAX_TAG_TEXT_BYTES, MAX_TRACKS,
 };
-use crate::search::{Query, fold};
+use crate::search::{Query, fold, fold_into};
 use crate::{PLAYLISTS_DIR, STATE_DIR};
 
 pub const AUDIO_EXTENSIONS: [&str; 10] = [
@@ -113,8 +115,8 @@ impl Track {
     }
 }
 
-/// Title fallback: file name without extension and trailing ` [<id>]`.
-pub fn title_from_file_name(name: &str) -> String {
+/// Title fallback slice: file name without extension and trailing ` [<id>]`.
+pub(crate) fn title_slice_from_file_name(name: &str) -> &str {
     let stem = match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
         _ => name,
@@ -126,10 +128,15 @@ pub fn title_from_file_name(name: &str) -> String {
     {
         let title = stem[..i].trim_end();
         if !title.is_empty() {
-            return title.to_owned();
+            return title;
         }
     }
-    stem.to_owned()
+    stem
+}
+
+/// Title fallback: file name without extension and trailing ` [<id>]`.
+pub fn title_from_file_name(name: &str) -> String {
+    title_slice_from_file_name(name).to_owned()
 }
 
 /// Extracts the source id from a file name ending in ` [<id>].<ext>`.
@@ -141,21 +148,18 @@ pub fn source_id_from_file_name(name: &str) -> Option<&str> {
     (!id.is_empty() && !id.contains(['[', ']'])).then_some(id)
 }
 
+fn dir_fallback_slices(rel: &str) -> (&str, &str) {
+    let mut parts = rel.rsplit('/');
+    let _file = parts.next();
+    let album = parts.next().unwrap_or(UNKNOWN_ALBUM);
+    let artist = parts.next().unwrap_or(UNKNOWN_ARTIST);
+    (album, artist)
+}
+
 /// Directory fallbacks for (album, artist) from the root-relative path.
 pub fn dir_fallbacks(rel: &str) -> (String, String) {
-    let parts: Vec<&str> = rel.split('/').collect();
-    let n = parts.len();
-    let album = if n >= 2 {
-        parts[n - 2].to_owned()
-    } else {
-        UNKNOWN_ALBUM.to_owned()
-    };
-    let artist = if n >= 3 {
-        parts[n - 3].to_owned()
-    } else {
-        UNKNOWN_ARTIST.to_owned()
-    };
-    (album, artist)
+    let (album, artist) = dir_fallback_slices(rel);
+    (album.to_owned(), artist.to_owned())
 }
 
 /// Tag values read from a file; `None`/empty fields fall back.
@@ -250,6 +254,158 @@ pub fn read_tags(path: &Path) -> TagInfo {
     .unwrap_or_default()
 }
 
+const HEAD_CACHE_BYTES: usize = 64 * 1024;
+const TAIL_CACHE_BYTES: usize = 8 * 1024;
+const SCAN_CHUNK: usize = 256;
+const SCAN_CHANNEL_CAPACITY: usize = 2;
+const MAX_SCAN_WORKERS: usize = 6;
+
+/// Reusable head/tail buffers for tag reading during a scan so `lofty`'s seeks
+/// across headers, frames and footers stay in memory instead of calling `lseek`
+/// and invalidating `BufReader` on every jump.
+///
+/// Private to `scan`: each instance snapshots a newly opened regular file at
+/// the length just reported by `fstat`, matching the size and mtime recorded
+/// for that track. Public `read_tags_from` keeps live `lofty::read_from`.
+#[derive(Default)]
+struct FileScratch {
+    head: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+struct CachedFile<'a> {
+    file: &'a fs::File,
+    file_len: u64,
+    pos: u64,
+    tail_start: u64,
+    tail_loaded: bool,
+    scratch: &'a mut FileScratch,
+}
+
+fn read_at_exact_or_eof(file: &fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match file.read_at(&mut buf[filled..], offset + filled as u64) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(filled)
+}
+
+impl<'a> CachedFile<'a> {
+    fn new(
+        file: &'a fs::File,
+        mut file_len: u64,
+        scratch: &'a mut FileScratch,
+    ) -> io::Result<Self> {
+        let want_head = file_len.min(HEAD_CACHE_BYTES as u64) as usize;
+        scratch.head.resize(want_head, 0);
+        let filled = read_at_exact_or_eof(file, &mut scratch.head, 0)?;
+        scratch.head.truncate(filled);
+        if filled < want_head {
+            file_len = filled as u64;
+        }
+        let head_len = scratch.head.len() as u64;
+        let tail_start = if file_len > head_len {
+            file_len
+                .saturating_sub(TAIL_CACHE_BYTES as u64)
+                .max(head_len)
+        } else {
+            file_len
+        };
+        Ok(Self {
+            file,
+            file_len,
+            pos: 0,
+            tail_start,
+            tail_loaded: false,
+            scratch,
+        })
+    }
+}
+
+impl Read for CachedFile<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() || self.pos >= self.file_len {
+            return Ok(0);
+        }
+        let head_len = self.scratch.head.len() as u64;
+        if self.pos < head_len {
+            let avail = &self.scratch.head[self.pos as usize..];
+            let n = avail.len().min(buf.len());
+            buf[..n].copy_from_slice(&avail[..n]);
+            self.pos += n as u64;
+            return Ok(n);
+        }
+        if self.pos >= self.tail_start && self.tail_start < self.file_len {
+            if !self.tail_loaded {
+                let want = (self.file_len - self.tail_start) as usize;
+                self.scratch.tail.resize(want, 0);
+                let filled =
+                    read_at_exact_or_eof(self.file, &mut self.scratch.tail, self.tail_start)?;
+                self.scratch.tail.truncate(filled);
+                self.tail_loaded = true;
+            }
+            let off = (self.pos - self.tail_start) as usize;
+            if off >= self.scratch.tail.len() {
+                return Ok(0);
+            }
+            let avail = &self.scratch.tail[off..];
+            let n = avail.len().min(buf.len());
+            buf[..n].copy_from_slice(&avail[..n]);
+            self.pos += n as u64;
+            return Ok(n);
+        }
+        let max_read = (self.file_len - self.pos).min(buf.len() as u64) as usize;
+        loop {
+            match self.file.read_at(&mut buf[..max_read], self.pos) {
+                Ok(n) => {
+                    self.pos += n as u64;
+                    return Ok(n);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+impl Seek for CachedFile<'_> {
+    fn seek(&mut self, style: SeekFrom) -> io::Result<u64> {
+        let next = match style {
+            SeekFrom::Start(p) => Some(p),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+            SeekFrom::End(d) => self.file_len.checked_add_signed(d),
+        };
+        let Some(pos) = next.filter(|&p| p <= i64::MAX as u64) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid seek to a negative or overflowing position",
+            ));
+        };
+        self.pos = pos;
+        Ok(pos)
+    }
+}
+
+fn read_tags_with_scratch(file: &fs::File, file_len: u64, scratch: &mut FileScratch) -> TagInfo {
+    guarded("a library file", || {
+        let Ok(cached) = CachedFile::new(file, file_len, scratch) else {
+            return TagInfo::default();
+        };
+        let Ok(probe) = lofty::probe::Probe::new(cached).guess_file_type() else {
+            return TagInfo::default();
+        };
+        probe
+            .read()
+            .map_or_else(|_| TagInfo::default(), |f| tagged_info(&f))
+    })
+    .unwrap_or_default()
+}
+
 /// [`read_tags`] for an already open file (see `fsx::Dir::open_file`).
 pub fn read_tags_from(file: &mut fs::File) -> TagInfo {
     guarded("a library file", || {
@@ -316,11 +472,16 @@ pub fn make_track(
     size: u64,
 ) -> Track {
     let file_name = rel.rsplit('/').next().unwrap_or(rel);
-    let (fallback_album, fallback_artist) = dir_fallbacks(rel);
+    let (fallback_album, fallback_artist) = dir_fallback_slices(rel);
     let (artist, first_artist) = if info.artists.is_empty() {
-        (fallback_artist.clone(), fallback_artist)
+        (fallback_artist.to_owned(), fallback_artist.to_owned())
+    } else if info.artists.len() == 1 {
+        let a = info.artists.into_iter().next().expect("non-empty");
+        (a.clone(), a)
     } else {
-        (info.artists.join(", "), info.artists[0].clone())
+        let joined = info.artists.join(", ");
+        let first = info.artists.into_iter().next().expect("non-empty");
+        (joined, first)
     };
     let cover = if info.has_picture {
         CoverSource::Embedded
@@ -336,7 +497,7 @@ pub fn make_track(
             .unwrap_or_else(|| title_from_file_name(file_name)),
         artist,
         first_artist,
-        album: info.album.unwrap_or(fallback_album),
+        album: info.album.unwrap_or_else(|| fallback_album.to_owned()),
         album_artist: info.album_artist,
         track_number: info.track_number,
         disc_number: info.disc_number,
@@ -434,90 +595,348 @@ fn walk(root: &Path, mut visit: impl FnMut(&Dir, &str, Vec<String>)) {
     }
 }
 
+struct ScanDir {
+    dir: Dir,
+    rel_dir: String,
+    cover: Option<String>,
+}
+
+struct ScanBatch<'a> {
+    dir: Arc<ScanDir>,
+    names: Vec<String>,
+    guard: BatchGuard<'a>,
+}
+
+fn format_rel(rel_dir: &str, name: &str, out: &mut String) {
+    out.clear();
+    if !rel_dir.is_empty() {
+        out.push_str(rel_dir);
+        out.push('/');
+    }
+    out.push_str(name);
+}
+
+fn scan_entry(
+    dir: &Dir,
+    rel_dir: &str,
+    name: &str,
+    dir_cover: Option<&str>,
+    previous: &HashMap<String, Track>,
+    rel_buf: &mut String,
+    scratch: &mut FileScratch,
+) -> Option<Track> {
+    if !previous.is_empty() {
+        let meta = dir.metadata(name).ok()?;
+        if meta.kind != Kind::File {
+            return None;
+        }
+        format_rel(rel_dir, name, rel_buf);
+        if let Some(old) = previous.get(rel_buf.as_str())
+            && old.mtime == meta.mtime
+            && old.mtime_nsec == meta.mtime_nsec
+            && old.size == meta.len
+        {
+            let mut t = old.clone();
+            if t.cover != CoverSource::Embedded {
+                t.cover = dir_cover.map_or(CoverSource::None, |c| CoverSource::File(c.to_owned()));
+            }
+            return Some(t);
+        }
+    }
+    let (file, meta) = dir.open_regular_with_meta(name).ok()?;
+    format_rel(rel_dir, name, rel_buf);
+    Some(make_track(
+        rel_buf,
+        read_tags_with_scratch(&file, meta.len, scratch),
+        dir_cover,
+        (meta.mtime, meta.mtime_nsec),
+        meta.len,
+    ))
+}
+
+struct PoolProgress {
+    pending_batches: usize,
+    failed: usize,
+}
+
+struct BatchGuard<'a> {
+    progress: &'a (Mutex<PoolProgress>, Condvar),
+    remaining: usize,
+}
+
+impl<'a> BatchGuard<'a> {
+    fn new(progress: &'a (Mutex<PoolProgress>, Condvar), remaining: usize) -> Self {
+        if let Ok(mut state) = progress.0.lock() {
+            state.pending_batches += 1;
+        }
+        Self {
+            progress,
+            remaining,
+        }
+    }
+}
+
+impl Drop for BatchGuard<'_> {
+    fn drop(&mut self) {
+        let (lock, cvar) = self.progress;
+        if let Ok(mut state) = lock.lock() {
+            state.failed += self.remaining;
+            state.pending_batches = state.pending_batches.saturating_sub(1);
+            if state.pending_batches == 0 {
+                cvar.notify_all();
+            }
+        }
+    }
+}
+
 /// Scans `root`. Tracks in `previous` whose path, mtime and size are
 /// unchanged are reused without reading the file again. Returns tracks sorted
 /// by path. Files are read through `fsx` handles and never through a
 /// symlink, even one swapped in while the scan runs.
 pub fn scan(root: &Path, previous: &HashMap<String, Track>) -> Vec<Track> {
-    let mut tracks = Vec::new();
+    scan_with_limit(root, previous, MAX_TRACKS)
+}
+
+fn scan_with_limit(
+    root: &Path,
+    previous: &HashMap<String, Track>,
+    max_tracks: usize,
+) -> Vec<Track> {
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, MAX_SCAN_WORKERS);
+    let mut tracks = Vec::with_capacity(previous.len());
     let mut left_out = 0usize;
-    walk(root, |dir, rel_dir, files| {
-        let rel_of = |name: &str| {
-            if rel_dir.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{rel_dir}/{name}")
-            }
-        };
-        let mut audio = Vec::new();
-        let mut dir_cover: Option<(usize, String)> = None;
-        for name in files {
-            let lower = name.to_ascii_lowercase();
-            if let Some(rank) = COVER_FILES.iter().position(|c| *c == lower) {
-                let fits = dir
-                    .metadata(&name)
-                    .is_ok_and(|m| m.kind == Kind::File && m.len <= MAX_COVER_BYTES);
-                if fits && dir_cover.as_ref().is_none_or(|(r, _)| rank < *r) {
-                    dir_cover = Some((rank, rel_of(&name)));
-                }
-                continue;
-            }
-            if !has_audio_extension(&name) {
-                continue;
-            }
-            if tracks.len() + audio.len() >= MAX_TRACKS {
-                left_out += 1;
-                continue;
-            }
-            let Ok(meta) = dir.metadata(&name) else {
-                continue;
-            };
-            if meta.kind == Kind::File {
-                audio.push((name, meta));
-            }
+    let mut scheduled = 0usize;
+    let mut inline_scratch = FileScratch::default();
+    let mut rel_buf = String::new();
+    let worker_results: Mutex<Vec<Vec<Track>>> = Mutex::new(Vec::new());
+    let progress = (
+        Mutex::new(PoolProgress {
+            pending_batches: 0,
+            failed: 0,
+        }),
+        Condvar::new(),
+    );
+
+    let drain_and_reclaim = |scheduled: &mut usize| {
+        let (lock, cvar) = &progress;
+        let Ok(mut state) = lock.lock() else { return };
+        while state.pending_batches > 0 {
+            let Ok(next) = cvar.wait(state) else { return };
+            state = next;
         }
-        let dir_cover = dir_cover.map(|(_, rel)| rel);
-        for (name, meta) in audio {
-            let rel = rel_of(&name);
-            let track = match previous.get(&rel) {
-                Some(old)
-                    if old.mtime == meta.mtime
-                        && old.mtime_nsec == meta.mtime_nsec
-                        && old.size == meta.len =>
-                {
-                    let mut t = old.clone();
-                    if t.cover != CoverSource::Embedded {
-                        t.cover = dir_cover
-                            .clone()
-                            .map_or(CoverSource::None, CoverSource::File);
+        *scheduled = scheduled.saturating_sub(state.failed);
+        state.failed = 0;
+    };
+
+    std::thread::scope(|scope| {
+        let mut pool_tx: Option<mpsc::SyncSender<ScanBatch<'_>>> = None;
+        let mut pool_unavailable = false;
+        let mut ensure_pool = || -> Option<mpsc::SyncSender<ScanBatch<'_>>> {
+            if pool_unavailable {
+                return None;
+            }
+            if let Some(tx) = &pool_tx {
+                return Some(tx.clone());
+            }
+            let (tx, rx) = mpsc::sync_channel::<ScanBatch<'_>>(SCAN_CHANNEL_CAPACITY);
+            let rx = Arc::new(Mutex::new(rx));
+            let mut spawned = 0usize;
+            for _ in 0..workers {
+                let rx = rx.clone();
+                let out = &worker_results;
+                let res = std::thread::Builder::new().spawn_scoped(scope, move || {
+                    let mut scratch = FileScratch::default();
+                    let mut rel_buf = String::new();
+                    let mut local = Vec::new();
+                    loop {
+                        let batch = {
+                            let Ok(guard) = rx.lock() else { break };
+                            guard.recv().ok()
+                        };
+                        let Some(mut batch) = batch else { break };
+                        let dir_cover = batch.dir.cover.as_deref();
+                        for name in &batch.names {
+                            if let Some(track) = scan_entry(
+                                &batch.dir.dir,
+                                &batch.dir.rel_dir,
+                                name,
+                                dir_cover,
+                                previous,
+                                &mut rel_buf,
+                                &mut scratch,
+                            ) {
+                                local.push(track);
+                                batch.guard.remaining -= 1;
+                            }
+                        }
                     }
-                    t
+                    if !local.is_empty()
+                        && let Ok(mut guard) = out.lock()
+                    {
+                        guard.push(local);
+                    }
+                });
+                if res.is_ok() {
+                    spawned += 1;
+                } else {
+                    break;
                 }
-                _ => {
-                    // Opened without following a symlink; the open file's own
-                    // size and time are recorded.
-                    let Ok(mut file) = dir.open_file(&name) else {
+            }
+            if spawned == 0 {
+                pool_unavailable = true;
+                return None;
+            }
+            pool_tx = Some(tx.clone());
+            Some(tx)
+        };
+
+        walk(root, |dir, rel_dir, files| {
+            let mut dir_cover: Option<(usize, String)> = None;
+            let mut audio: Vec<String> = Vec::new();
+            let near_limit = scheduled.saturating_add(files.len()) >= max_tracks;
+            if near_limit {
+                drain_and_reclaim(&mut scheduled);
+            }
+
+            for name in files {
+                if let Some(rank) = COVER_FILES
+                    .iter()
+                    .position(|c| c.eq_ignore_ascii_case(&name))
+                {
+                    let fits = dir
+                        .metadata(&name)
+                        .is_ok_and(|m| m.kind == Kind::File && m.len <= MAX_COVER_BYTES);
+                    if fits && dir_cover.as_ref().is_none_or(|(r, _)| rank < *r) {
+                        format_rel(rel_dir, &name, &mut rel_buf);
+                        dir_cover = Some((rank, rel_buf.clone()));
+                    }
+                    continue;
+                }
+                if !has_audio_extension(&name) {
+                    continue;
+                }
+                if near_limit {
+                    if scheduled + audio.len() >= max_tracks {
+                        left_out += 1;
+                        continue;
+                    }
+                    let Ok(meta) = dir.metadata(&name) else {
                         continue;
                     };
-                    let (len, mtime) = file
-                        .metadata()
-                        .map(|m| (m.len(), (m.mtime(), m.mtime_nsec() as u32)))
-                        .unwrap_or((meta.len, (meta.mtime, meta.mtime_nsec)));
-                    make_track(
-                        &rel,
-                        read_tags_from(&mut file),
-                        dir_cover.as_deref(),
-                        mtime,
-                        len,
-                    )
+                    if meta.kind != Kind::File {
+                        continue;
+                    }
                 }
+                audio.push(name);
+            }
+
+            if audio.is_empty() {
+                return;
+            }
+            let dir_cover = dir_cover.map(|(_, rel)| rel);
+
+            if near_limit || workers == 1 || audio.len() <= 1 {
+                for name in &audio {
+                    if let Some(track) = scan_entry(
+                        dir,
+                        rel_dir,
+                        name,
+                        dir_cover.as_deref(),
+                        previous,
+                        &mut rel_buf,
+                        &mut inline_scratch,
+                    ) {
+                        tracks.push(track);
+                        scheduled += 1;
+                    }
+                }
+                return;
+            }
+
+            let Some(cloned_dir) = dir.try_clone().ok() else {
+                for name in &audio {
+                    if let Some(track) = scan_entry(
+                        dir,
+                        rel_dir,
+                        name,
+                        dir_cover.as_deref(),
+                        previous,
+                        &mut rel_buf,
+                        &mut inline_scratch,
+                    ) {
+                        tracks.push(track);
+                        scheduled += 1;
+                    }
+                }
+                return;
             };
-            tracks.push(track);
-        }
+
+            let Some(tx) = ensure_pool() else {
+                for name in &audio {
+                    if let Some(track) = scan_entry(
+                        dir,
+                        rel_dir,
+                        name,
+                        dir_cover.as_deref(),
+                        previous,
+                        &mut rel_buf,
+                        &mut inline_scratch,
+                    ) {
+                        tracks.push(track);
+                        scheduled += 1;
+                    }
+                }
+                return;
+            };
+
+            scheduled += audio.len();
+            let shared = Arc::new(ScanDir {
+                dir: cloned_dir,
+                rel_dir: rel_dir.to_owned(),
+                cover: dir_cover,
+            });
+            let mut it = audio.into_iter();
+            loop {
+                let chunk: Vec<String> = it.by_ref().take(SCAN_CHUNK).collect();
+                if chunk.is_empty() {
+                    break;
+                }
+                let guard = BatchGuard::new(&progress, chunk.len());
+                if let Err(mpsc::SendError(mut batch)) = tx.send(ScanBatch {
+                    dir: shared.clone(),
+                    names: chunk,
+                    guard,
+                }) {
+                    let cover = batch.dir.cover.as_deref();
+                    for name in &batch.names {
+                        if let Some(track) = scan_entry(
+                            &batch.dir.dir,
+                            &batch.dir.rel_dir,
+                            name,
+                            cover,
+                            previous,
+                            &mut rel_buf,
+                            &mut inline_scratch,
+                        ) {
+                            tracks.push(track);
+                            batch.guard.remaining -= 1;
+                        }
+                    }
+                }
+            }
+        });
+        drop(pool_tx);
     });
+
+    for batch in worker_results.into_inner().unwrap_or_default() {
+        tracks.extend(batch);
+    }
+
     if left_out > 0 {
         eprintln!(
-            "spotless: {left_out} audio files left out: the library holds at most {MAX_TRACKS} (contract: \"Limits\")"
+            "spotless: {left_out} audio files left out: the library holds at most {max_tracks} (contract: \"Limits\")"
         );
     }
     tracks.sort_by(|a, b| a.path.cmp(&b.path));
@@ -563,7 +982,10 @@ pub struct Album {
     /// Newest track mtime ("recently added").
     pub added: i64,
     pub duration_ms: u64,
+    name_folded: String,
+    artist_folded: String,
     folded: String,
+    extra_artists: bool,
 }
 
 impl Album {
@@ -607,32 +1029,52 @@ pub struct SearchResults {
 
 impl Library {
     pub fn new(tracks: Vec<Track>) -> Self {
-        let by_path = tracks
-            .iter()
-            .enumerate()
-            .map(|(i, t)| (t.path.clone(), i))
-            .collect();
+        let mut by_path = HashMap::with_capacity(tracks.len());
+        for (i, t) in tracks.iter().enumerate() {
+            by_path.insert(t.path.clone(), i);
+        }
 
         let mut albums: Vec<Album> = Vec::new();
         let mut album_by_key: HashMap<String, usize> = HashMap::new();
         // Album of each track, so later passes need no key lookups.
         let mut album_of: Vec<usize> = Vec::with_capacity(tracks.len());
+        let mut key_buf = String::new();
         for (i, t) in tracks.iter().enumerate() {
-            let key = album_key(t.listed_artist(), &t.album);
-            let idx = *album_by_key.entry(key).or_insert_with(|| {
+            let listed = t.listed_artist();
+            key_buf.clear();
+            key_buf.push_str(listed);
+            key_buf.push('\u{1f}');
+            key_buf.push_str(&t.album);
+            let idx = if let Some(&existing) = album_by_key.get(key_buf.as_str()) {
+                existing
+            } else {
+                let name_folded = fold(&t.album);
+                let artist_folded = fold(listed);
+                let mut folded = String::with_capacity(name_folded.len() + 1 + artist_folded.len());
+                folded.push_str(&name_folded);
+                folded.push(' ');
+                folded.push_str(&artist_folded);
+                let idx = albums.len();
                 albums.push(Album {
                     name: t.album.clone(),
-                    artist: t.listed_artist().to_owned(),
+                    artist: listed.to_owned(),
                     tracks: Vec::new(),
                     year: None,
                     added: 0,
                     duration_ms: 0,
-                    folded: fold(&format!("{} {}", t.album, t.listed_artist())),
+                    name_folded,
+                    artist_folded,
+                    folded,
+                    extra_artists: false,
                 });
-                albums.len() - 1
-            });
+                album_by_key.insert(key_buf.clone(), idx);
+                idx
+            };
             album_of.push(idx);
             let a = &mut albums[idx];
+            if listed != a.artist {
+                a.extra_artists = true;
+            }
             a.tracks.push(i);
             a.added = a.added.max(t.mtime);
             a.duration_ms += t.duration_ms;
@@ -668,19 +1110,32 @@ impl Library {
         let mut artist_by_name: HashMap<String, usize> = HashMap::new();
         for (i, t) in tracks.iter().enumerate() {
             let name = t.listed_artist();
-            let idx = *artist_by_name.entry(name.to_owned()).or_insert_with(|| {
+            let idx = if let Some(&existing) = artist_by_name.get(name) {
+                existing
+            } else {
+                let idx = artists.len();
+                let album = &albums[album_of[i]];
+                let folded = if album.artist == name {
+                    album.artist_folded.clone()
+                } else {
+                    fold(name)
+                };
                 artists.push(Artist {
                     name: name.to_owned(),
                     tracks: Vec::new(),
                     albums: Vec::new(),
-                    folded: fold(name),
+                    folded,
                 });
-                artists.len() - 1
-            });
+                artist_by_name.insert(name.to_owned(), idx);
+                idx
+            };
             artists[idx].tracks.push(i);
         }
         // The artist (by index) that last listed each album: dedups in O(1).
         let mut listed_by = vec![usize::MAX; albums.len()];
+        // Position of each album in its artist's sorted album list: avoids a
+        // per-artist HashMap when sorting the artist's tracks.
+        let mut album_order = vec![0usize; albums.len()];
         for (k, artist) in artists.iter_mut().enumerate() {
             let mut seen = Vec::new();
             for &ti in &artist.tracks {
@@ -696,30 +1151,52 @@ impl Library {
                     .cmp(&albums[x].year)
                     .then_with(|| albums[x].name.cmp(&albums[y].name))
             });
+            for (p, &a) in seen.iter().enumerate() {
+                album_order[a] = p;
+            }
             artist.albums = seen;
             // Artist track order: by album (as above), then album order.
-            let order: HashMap<usize, usize> = artist
-                .albums
-                .iter()
-                .enumerate()
-                .map(|(p, &a)| (a, p))
-                .collect();
             artist
                 .tracks
-                .sort_by_key(|&ti| (order[&album_of[ti]], in_album[ti]));
+                .sort_by_key(|&ti| (album_order[album_of[ti]], in_album[ti]));
         }
-        artists.sort_by_cached_key(|a| fold(&a.name));
-        let artist_by_name = artists
-            .iter()
-            .enumerate()
-            .map(|(i, a)| (a.name.clone(), i))
-            .collect();
+        artists.sort_by(|a, b| a.folded.cmp(&b.folded));
+        let mut artist_by_name = HashMap::with_capacity(artists.len());
+        for (i, a) in artists.iter().enumerate() {
+            artist_by_name.insert(a.name.clone(), i);
+        }
 
-        let track_folded = tracks
-            .iter()
-            .map(|t| fold(&format!("{} {} {}", t.title, t.artist, t.album)))
-            .collect();
-        let title_folded = tracks.iter().map(|t| fold(&t.title)).collect();
+        let mut track_folded = Vec::with_capacity(tracks.len());
+        let mut title_folded = Vec::with_capacity(tracks.len());
+        let mut artist_buf = String::new();
+        let mut album_buf = String::new();
+        for (i, t) in tracks.iter().enumerate() {
+            let title_f = fold(&t.title);
+            let album = &albums[album_of[i]];
+            let artist_f: &str = if t.artist == album.artist {
+                &album.artist_folded
+            } else {
+                artist_buf.clear();
+                fold_into(&t.artist, &mut artist_buf);
+                &artist_buf
+            };
+            let album_f: &str = if t.album == album.name {
+                &album.name_folded
+            } else {
+                album_buf.clear();
+                fold_into(&t.album, &mut album_buf);
+                &album_buf
+            };
+            let mut combined =
+                String::with_capacity(title_f.len() + 1 + artist_f.len() + 1 + album_f.len());
+            combined.push_str(&title_f);
+            combined.push(' ');
+            combined.push_str(artist_f);
+            combined.push(' ');
+            combined.push_str(album_f);
+            track_folded.push(combined);
+            title_folded.push(title_f);
+        }
 
         Self {
             tracks,
@@ -760,10 +1237,46 @@ impl Library {
         v
     }
 
+    /// Up to `limit` distinct listed artists ordered by `recent_albums`.
+    pub fn recent_artists(&self, recent_albums: &[usize], limit: usize) -> Vec<usize> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let mut seen = Vec::with_capacity(limit.min(self.artists.len()));
+        'outer: for &ai in recent_albums {
+            let album = &self.albums[ai];
+            if !album.extra_artists {
+                if let Some(i) = self.artist_index(&album.artist)
+                    && !seen.contains(&i)
+                {
+                    seen.push(i);
+                    if seen.len() >= limit {
+                        break;
+                    }
+                }
+            } else {
+                for &ti in &album.tracks {
+                    if let Some(i) = self.artist_index(self.tracks[ti].listed_artist())
+                        && !seen.contains(&i)
+                    {
+                        seen.push(i);
+                        if seen.len() >= limit {
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+        }
+        seen
+    }
+
     /// Albums sorted by name.
     pub fn albums_by_name(&self) -> Vec<usize> {
         let mut v: Vec<usize> = (0..self.albums.len()).collect();
-        v.sort_by_cached_key(|&a| (fold(&self.albums[a].name), fold(&self.albums[a].artist)));
+        v.sort_by(|&a, &b| {
+            (&self.albums[a].name_folded, &self.albums[a].artist_folded)
+                .cmp(&(&self.albums[b].name_folded, &self.albums[b].artist_folded))
+        });
         v
     }
 
@@ -775,24 +1288,56 @@ impl Library {
                 artists: vec![],
             };
         }
-        let mut tracks: Vec<usize> = (0..self.tracks.len())
-            .filter(|&i| query.matches(&self.track_folded[i]))
-            .collect();
-        tracks.sort_by_key(|&i| query.rank(&self.title_folded[i]));
-        let mut albums: Vec<usize> = (0..self.albums.len())
-            .filter(|&i| query.matches(&self.albums[i].folded))
-            .collect();
-        albums.sort_by_key(|&i| query.rank(&fold(&self.albums[i].name)));
-        let mut artists: Vec<usize> = (0..self.artists.len())
-            .filter(|&i| query.matches(&self.artists[i].folded))
-            .collect();
-        artists.sort_by_key(|&i| query.rank(&self.artists[i].folded));
+        let tracks = rank_bucketed(
+            self.tracks.len(),
+            |i| query.matches(&self.track_folded[i]),
+            |i| query.rank(&self.title_folded[i]),
+        );
+        let albums = rank_bucketed(
+            self.albums.len(),
+            |i| query.matches(&self.albums[i].folded),
+            |i| query.rank(&self.albums[i].name_folded),
+        );
+        let artists = rank_bucketed(
+            self.artists.len(),
+            |i| query.matches(&self.artists[i].folded),
+            |i| query.rank(&self.artists[i].folded),
+        );
         SearchResults {
             tracks,
             albums,
             artists,
         }
     }
+}
+
+/// Stable O(n) partitioning of matching indices `0..len` by `rank` (0..=3),
+/// matching `filter` followed by `sort_by_key(rank)`.
+fn rank_bucketed(
+    len: usize,
+    mut matches: impl FnMut(usize) -> bool,
+    mut rank: impl FnMut(usize) -> u8,
+) -> Vec<usize> {
+    let mut b0 = Vec::new();
+    let mut b1 = Vec::new();
+    let mut b2 = Vec::new();
+    let mut b3 = Vec::new();
+    for i in 0..len {
+        if !matches(i) {
+            continue;
+        }
+        match rank(i) {
+            0 => b0.push(i),
+            1 => b1.push(i),
+            2 => b2.push(i),
+            _ => b3.push(i),
+        }
+    }
+    b0.reserve(b1.len() + b2.len() + b3.len());
+    b0.extend(b1);
+    b0.extend(b2);
+    b0.extend(b3);
+    b0
 }
 
 #[cfg(test)]
@@ -1326,5 +1871,411 @@ mod tests {
         assert_eq!(names, vec!["VA", "Z"]);
         let r = lib.search(&Query::new("w solo"));
         assert_eq!(r.tracks.len(), 1);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn cached_file_matches_raw_file_across_head_middle_and_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("blob.bin");
+        let total_len = HEAD_CACHE_BYTES + 40_000 + TAIL_CACHE_BYTES;
+        let data: Vec<u8> = (0..total_len)
+            .map(|i| ((i * 31 + 7) & 0xff) as u8)
+            .collect();
+        fs::write(&path, &data).unwrap();
+        let file = fs::File::open(&path).unwrap();
+        let mut scratch = FileScratch::default();
+        let mut cached = CachedFile::new(&file, data.len() as u64, &mut scratch).unwrap();
+
+        // Read across head -> middle -> tail boundary, plus seeks.
+        for &(offset, len) in &[
+            (0usize, 64usize),
+            (HEAD_CACHE_BYTES - 16, 64),
+            (HEAD_CACHE_BYTES + 12_345, 512),
+            (total_len - TAIL_CACHE_BYTES - 32, 96),
+            (total_len - 128, 128),
+            (total_len - 10, 64),
+        ] {
+            assert_eq!(
+                cached.seek(SeekFrom::Start(offset as u64)).unwrap(),
+                offset as u64
+            );
+            let mut got = Vec::new();
+            let mut want = len;
+            while want > 0 {
+                let mut tmp = vec![0u8; want];
+                let n = cached.read(&mut tmp).unwrap();
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&tmp[..n]);
+                want -= n;
+            }
+            let end = (offset + len).min(total_len);
+            assert_eq!(got, data[offset..end], "offset={offset} len={len}");
+        }
+        assert_eq!(
+            cached.seek(SeekFrom::End(-16)).unwrap(),
+            (total_len - 16) as u64
+        );
+        assert!(cached.seek(SeekFrom::Start(0)).is_ok());
+        assert!(cached.seek(SeekFrom::Current(-1)).is_err());
+        assert_eq!(cached.stream_position().unwrap(), 0);
+        assert!(cached.seek(SeekFrom::Start(u64::MAX)).is_err());
+        assert_eq!(cached.stream_position().unwrap(), 0);
+        assert!(cached.seek(SeekFrom::Start(i64::MAX as u64 + 1)).is_err());
+        assert_eq!(cached.stream_position().unwrap(), 0);
+        assert_eq!(cached.seek(SeekFrom::Start(16)).unwrap(), 16);
+        assert!(cached.seek(SeekFrom::Current(i64::MAX)).is_err());
+        assert_eq!(cached.stream_position().unwrap(), 16);
+        assert_eq!(
+            cached
+                .seek(SeekFrom::Start(total_len as u64 + 100))
+                .unwrap(),
+            total_len as u64 + 100
+        );
+        let mut buf = [0u8; 8];
+        assert_eq!(cached.read(&mut buf).unwrap(), 0);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn cached_file_handles_concurrent_truncation_without_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shrink.bin");
+        let total_len = HEAD_CACHE_BYTES + 40_000 + TAIL_CACHE_BYTES;
+        let data: Vec<u8> = (0..total_len).map(|i| (i & 0xff) as u8).collect();
+        fs::write(&path, &data).unwrap();
+        let file = fs::File::open(&path).unwrap();
+        let mut scratch = FileScratch::default();
+        let mut cached = CachedFile::new(&file, data.len() as u64, &mut scratch).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(0)
+            .unwrap();
+        // Middle and unloaded tail return EOF cleanly after truncation.
+        cached
+            .seek(SeekFrom::Start(HEAD_CACHE_BYTES as u64 + 10))
+            .unwrap();
+        let mut buf = [0u8; 32];
+        assert_eq!(cached.read(&mut buf).unwrap(), 0);
+        cached
+            .seek(SeekFrom::Start((total_len - 16) as u64))
+            .unwrap();
+        assert_eq!(cached.read(&mut buf).unwrap(), 0);
+        // Captured head snapshot remains consistent with the open-time fstat.
+        cached.seek(SeekFrom::Start(0)).unwrap();
+        assert_eq!(cached.read(&mut buf).unwrap(), 32);
+        assert_eq!(buf, data[..32]);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn read_tags_from_respects_caller_file_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tagged.opus");
+        let mut head = b"OpusHead".to_vec();
+        head.extend_from_slice(&[1, 2]);
+        head.extend_from_slice(&312u16.to_le_bytes());
+        head.extend_from_slice(&48_000u32.to_le_bytes());
+        head.extend_from_slice(&[0, 0, 0]);
+        let mut tags = b"OpusTags".to_vec();
+        tags.extend_from_slice(&4u32.to_le_bytes());
+        tags.extend_from_slice(b"test");
+        tags.extend_from_slice(&1u32.to_le_bytes());
+        let comment = b"TITLE=Seek Check";
+        tags.extend_from_slice(&(comment.len() as u32).to_le_bytes());
+        tags.extend_from_slice(comment);
+        let mut ogg = ogg_page(2, 0, 0, &head);
+        ogg.extend(ogg_page(0, 0, 1, &tags));
+        ogg.extend(ogg_page(4, 48_000, 2, &[0xf8, 0xff, 0xfe]));
+        fs::write(&path, &ogg).unwrap();
+        let mut file = fs::File::open(&path).unwrap();
+        file.seek(SeekFrom::End(0)).unwrap();
+        let at_eof = read_tags_from(&mut file);
+        assert_eq!(at_eof.title, None);
+        file.seek(SeekFrom::Start(0)).unwrap();
+        let from_start = read_tags_from(&mut file);
+        assert_eq!(from_start.title.as_deref(), Some("Seek Check"));
+    }
+
+    #[test]
+    fn album_key_collision_keeps_distinct_folds_and_recent_artists() {
+        let mk = |path: &str, title: &str, artist: &str, album: &str, mtime: i64| {
+            let info = TagInfo {
+                title: Some(title.into()),
+                artists: vec![artist.into()],
+                album: Some(album.into()),
+                ..Default::default()
+            };
+            make_track(path, info, None, (mtime, 0), 10)
+        };
+        let lib = Library::new(vec![
+            mk("a/1.mp3", "First", "Alpha", "Beta\u{1f}Gamma", 100),
+            mk("b/2.mp3", "Second", "Alpha\u{1f}Beta", "Gamma", 200),
+        ]);
+        // Both collide on album_key("Alpha", "Beta\x1fGamma") == album_key("Alpha\x1fBeta", "Gamma").
+        assert_eq!(lib.albums.len(), 1);
+        assert_eq!(lib.artists.len(), 2);
+        // Artist folding and sorting match each artist's own name.
+        assert_eq!(lib.artists[0].name, "Alpha");
+        assert_eq!(lib.artists[1].name, "Alpha\u{1f}Beta");
+        let r_artist = lib.search(&Query::new("alpha\u{1f}beta"));
+        assert_eq!(r_artist.artists.len(), 1);
+        assert_eq!(lib.artists[r_artist.artists[0]].name, "Alpha\u{1f}Beta");
+        // Track folding uses each track's own album, not the colliding album's name.
+        let r_track = lib.search(&Query::new("second gamma"));
+        assert_eq!(r_track.tracks.len(), 1);
+        assert_eq!(lib.tracks[r_track.tracks[0]].title, "Second");
+        let r_wrong = lib.search(&Query::new("second beta\u{1f}gamma"));
+        assert!(r_wrong.tracks.is_empty());
+        // Home recent_artists visits both artists from the colliding album.
+        let recent = lib.recently_added_albums();
+        assert!(lib.recent_artists(&recent, 0).is_empty());
+        let artists: Vec<&str> = lib
+            .recent_artists(&recent, 12)
+            .into_iter()
+            .map(|i| lib.artists[i].name.as_str())
+            .collect();
+        assert_eq!(artists, vec!["Alpha", "Alpha\u{1f}Beta"]);
+        // Ordinary non-colliding album also honours limit == 0.
+        let plain = Library::new(vec![mk("c/1.mp3", "Plain", "Solo", "Album", 300)]);
+        assert!(
+            plain
+                .recent_artists(&plain.recently_added_albums(), 0)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn queued_batch_guards_settle_when_worker_unwinds() {
+        let progress = (
+            Mutex::new(PoolProgress {
+                pending_batches: 0,
+                failed: 0,
+            }),
+            Condvar::new(),
+        );
+        let (tx, rx) = mpsc::sync_channel::<BatchGuard<'_>>(SCAN_CHANNEL_CAPACITY);
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (panic_tx, panic_rx) = mpsc::channel::<()>();
+
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let _first = rx.recv().unwrap();
+                started_tx.send(()).unwrap();
+                panic_rx.recv().unwrap();
+                panic!("simulated worker unwind with queued batch");
+            });
+            tx.send(BatchGuard::new(&progress, 2)).unwrap();
+            started_rx.recv().unwrap();
+            tx.send(BatchGuard::new(&progress, 3)).unwrap();
+            panic_tx.send(()).unwrap();
+            // Keep `tx` alive while waiting, matching `drain_and_reclaim`
+            // during `walk`: dropping `rx` on worker unwind must settle
+            // both the active and queued batch guards.
+            let (lock, cvar) = &progress;
+            let mut state = lock.lock().unwrap();
+            while state.pending_batches > 0 {
+                state = cvar.wait(state).unwrap();
+            }
+            drop(state);
+            drop(tx);
+            let err = worker.join().expect_err("worker must unwind");
+            let msg = err.downcast_ref::<&str>().copied().unwrap_or_default();
+            assert_eq!(msg, "simulated worker unwind with queued batch");
+        });
+        let state = progress.0.lock().unwrap();
+        assert_eq!(state.pending_batches, 0);
+        assert_eq!(state.failed, 5);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn failed_opens_near_limit_do_not_exclude_later_tracks() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        // Nest `sub` under `a` so DFS always visits `a` before `a/sub`
+        // regardless of filesystem readdir order.
+        let a = dir.path().join("a");
+        let sub = a.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(a.join("01.mp3"), b"x").unwrap();
+        fs::write(a.join("02.mp3"), b"x").unwrap();
+        let unreadable = a.join("03.mp3");
+        fs::write(&unreadable, b"x").unwrap();
+        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+        fs::write(sub.join("04.mp3"), b"x").unwrap();
+        fs::write(sub.join("05.mp3"), b"x").unwrap();
+
+        // Only verify when the OS actually denies opening mode 000 (non-root).
+        let denied = fs::File::open(&unreadable).is_err();
+        let tracks_boundary = scan_with_limit(dir.path(), &HashMap::new(), 3);
+        let tracks_parallel = scan_with_limit(dir.path(), &HashMap::new(), 4);
+        let _ = fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o600));
+        if denied {
+            let paths_boundary: Vec<&str> =
+                tracks_boundary.iter().map(|t| t.path.as_str()).collect();
+            assert_eq!(paths_boundary.len(), 3);
+            assert!(paths_boundary.contains(&"a/01.mp3"));
+            assert!(paths_boundary.contains(&"a/02.mp3"));
+            assert!(
+                paths_boundary.contains(&"a/sub/04.mp3")
+                    || paths_boundary.contains(&"a/sub/05.mp3")
+            );
+            let paths_parallel: Vec<&str> =
+                tracks_parallel.iter().map(|t| t.path.as_str()).collect();
+            assert_eq!(
+                paths_parallel,
+                vec!["a/01.mp3", "a/02.mp3", "a/sub/04.mp3", "a/sub/05.mp3"]
+            );
+        } else {
+            assert_eq!(tracks_boundary.len(), 3);
+            assert_eq!(tracks_parallel.len(), 4);
+        }
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "spawns subprocess and lowers RLIMIT_NPROC")]
+    fn scan_survives_thread_creation_failure() {
+        const CHILD: &str = "SPOTLESS_NPROC_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let exe = std::env::current_exe().unwrap();
+            let out = std::process::Command::new(exe)
+                .env(CHILD, "1")
+                .args([
+                    "--exact",
+                    "library::tests::scan_survives_thread_creation_failure",
+                    "--nocapture",
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stderr),
+                String::from_utf8_lossy(&out.stdout)
+            );
+            return;
+        }
+        use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("Artist").join("Album");
+        fs::create_dir_all(&sub).unwrap();
+        for i in 0..8 {
+            fs::write(sub.join(format!("t{i:02}.mp3")), b"x").unwrap();
+        }
+        let limit = getrlimit(Resource::Nproc);
+        let _ = setrlimit(
+            Resource::Nproc,
+            Rlimit {
+                current: Some(1),
+                maximum: limit.maximum,
+            },
+        );
+        let tracks = scan(dir.path(), &HashMap::new());
+        let _ = setrlimit(
+            Resource::Nproc,
+            Rlimit {
+                current: limit.maximum,
+                maximum: limit.maximum,
+            },
+        );
+        assert_eq!(tracks.len(), 8);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "spawns subprocess and lowers RLIMIT_NOFILE")]
+    fn parallel_deep_tree_never_exhausts_descriptors() {
+        const CHILD: &str = "SPOTLESS_PARALLEL_NOFILE_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let exe = std::env::current_exe().unwrap();
+            let out = std::process::Command::new(exe)
+                .env(CHILD, "1")
+                .args([
+                    "--exact",
+                    "library::tests::parallel_deep_tree_never_exhausts_descriptors",
+                    "--nocapture",
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stderr),
+                String::from_utf8_lossy(&out.stdout)
+            );
+            return;
+        }
+        use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut expected = 0usize;
+        for branch in ["a", "b"] {
+            let mut d = Dir::open(root).unwrap();
+            for level in 0..MAX_DEPTH {
+                if level % 8 == 0 {
+                    for k in 0..6 {
+                        d.write_atomic(&format!("{branch}_{level}_{k}.mp3"), b"x")
+                            .unwrap();
+                        expected += 1;
+                    }
+                }
+                d = d.sub(&format!("{branch}{level}"), true).unwrap();
+            }
+        }
+        let limit = getrlimit(Resource::Nofile);
+        setrlimit(
+            Resource::Nofile,
+            Rlimit {
+                current: Some(MAX_DEPTH as u64 + 30),
+                maximum: limit.maximum,
+            },
+        )
+        .unwrap();
+        let tracks = scan(root, &HashMap::new());
+        assert_eq!(tracks.len(), expected);
+        setrlimit(
+            Resource::Nofile,
+            Rlimit {
+                current: limit.maximum,
+                maximum: limit.maximum,
+            },
+        )
+        .unwrap();
+        dir.close().unwrap();
+    }
+
+    #[test]
+    fn search_ranking_preserves_stable_order() {
+        let mk = |path: &str, title: &str, album: &str| {
+            let info = TagInfo {
+                title: Some(title.into()),
+                artists: vec!["Alpha".into()],
+                album: Some(album.into()),
+                ..Default::default()
+            };
+            make_track(path, info, None, (0, 0), 0)
+        };
+        let lib = Library::new(vec![
+            mk("a/1.mp3", "Other", "Sun"),
+            mk("a/2.mp3", "In The Sun", "Misc"),
+            mk("a/3.mp3", "Sunrise", "Misc"),
+            mk("a/4.mp3", "Sun", "Misc"),
+            mk("a/5.mp3", "Sunset", "Misc"),
+            mk("a/6.mp3", "My Sun", "Misc"),
+        ]);
+        let r = lib.search(&Query::new("sun"));
+        let titles: Vec<&str> = r
+            .tracks
+            .iter()
+            .map(|&i| lib.tracks[i].title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            vec!["Sun", "Sunrise", "Sunset", "In The Sun", "My Sun", "Other"]
+        );
     }
 }

@@ -1,0 +1,23 @@
+[package]
+name = "spotless-tear"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[test]]
+name = "adapter"
+path = "adapter.rs"
+harness = false
+
+[dependencies]
+tunemesh-core = { path = "../../../crates/tunemesh-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+fastrand = "2"
+glib = "0.22"
+async-channel = "2"
+notify = "8"
+toml = "1"
+libc = "0.2"

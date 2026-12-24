@@ -158,6 +158,9 @@ impl Dir {
     /// component must be a real directory; with `create`, missing ones are
     /// created.
     pub fn sub(&self, rel: &str, create: bool) -> io::Result<Self> {
+        if !rel.is_empty() && !rel.contains('/') {
+            return self.child_dir(component(rel)?, create);
+        }
         let mut dir = self.try_clone()?;
         for c in components(rel)? {
             dir = dir.child_dir(c, create)?;
@@ -198,29 +201,64 @@ impl Dir {
     /// Opens the regular file at `rel` for reading; symlinks anywhere on the
     /// way, FIFOs and devices are refused.
     pub fn open_file(&self, rel: &str) -> io::Result<File> {
-        let (dir, name) = self.parent_of(rel, false)?;
+        let (file, _) = if !rel.contains('/') {
+            self.open_direct_file(rel, true)?
+        } else {
+            let (dir, name) = self.parent_of(rel, false)?;
+            dir.open_direct_file(name, true)?
+        };
+        Ok(file)
+    }
+
+    /// Opens a single direct child regular file without following symlinks.
+    /// When `clear_nonblock` is true, clears `O_NONBLOCK` after confirming it
+    /// is a regular file (public callers may pass the fd to external code).
+    fn open_direct_file(&self, name: &str, clear_nonblock: bool) -> io::Result<(File, Meta)> {
+        let name = component(name)?;
         // O_NONBLOCK keeps a FIFO from blocking the open; it is refused below.
         let fd = rustix::fs::openat(
-            &dir.fd,
+            &self.fd,
             name,
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY,
             Mode::empty(),
         )
         .map_err(|e| map_open_err(e, name, false))?;
-        let stat = rustix::fs::fstat(&fd)?;
-        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+        let st = rustix::fs::fstat(&fd)?;
+        let kind = Kind::from_type(FileType::from_raw_mode(st.st_mode));
+        if kind != Kind::File {
             return Err(refused(name, "not a regular file"));
         }
-        let flags = rustix::fs::fcntl_getfl(&fd)?;
-        rustix::fs::fcntl_setfl(&fd, flags - OFlags::NONBLOCK)?;
-        Ok(File::from(fd))
+        if clear_nonblock {
+            let flags = rustix::fs::fcntl_getfl(&fd)?;
+            rustix::fs::fcntl_setfl(&fd, flags - OFlags::NONBLOCK)?;
+        }
+        let meta = Meta {
+            kind,
+            len: st.st_size as u64,
+            mtime: st.st_mtime as i64,
+            mtime_nsec: st.st_mtime_nsec as u32,
+        };
+        Ok((File::from(fd), meta))
+    }
+
+    /// Opens a direct child regular file for internal read-only scanning,
+    /// returning its `fstat` metadata so callers need no second stat syscall.
+    /// `O_NONBLOCK` is left set: Linux `open(2)` documents it has no effect on
+    /// regular files, and `fstat` above already proved this fd is one.
+    pub(crate) fn open_regular_with_meta(&self, name: &str) -> io::Result<(File, Meta)> {
+        self.open_direct_file(name, false)
     }
 
     /// Reads the regular file `rel`, refusing files larger than `max` bytes.
     pub fn read(&self, rel: &str, max: u64) -> io::Result<Vec<u8>> {
-        let file = self.open_file(rel)?;
+        let (file, meta) = if !rel.contains('/') {
+            self.open_direct_file(rel, false)?
+        } else {
+            let (dir, name) = self.parent_of(rel, false)?;
+            dir.open_direct_file(name, false)?
+        };
         // Sized from the file, so reading does not double the buffer.
-        let len = file.metadata().map_or(0, |m| m.len()).min(max + 1);
+        let len = meta.len.min(max + 1);
         let mut bytes = Vec::with_capacity(len as usize + 1);
         file.take(max + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > max {
@@ -258,6 +296,9 @@ impl Dir {
 
     /// Whether `rel` exists as a regular file (no symlinks on the way).
     pub fn is_file(&self, rel: &str) -> bool {
+        if !rel.contains('/') {
+            return self.kind(rel).is_ok_and(|k| k == Kind::File);
+        }
         self.parent_of(rel, false)
             .and_then(|(d, n)| d.kind(n))
             .is_ok_and(|k| k == Kind::File)
