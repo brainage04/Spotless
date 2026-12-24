@@ -1,6 +1,6 @@
 name: CI for forks
 
-# CI runs on every push, so a PR from this repository already has its
+# CI runs on every push, so a PR from this repo already has its
 # results. A fork's pushes don't run here, so its PRs do.
 on: pull_request
 
