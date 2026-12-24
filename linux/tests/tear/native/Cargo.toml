@@ -12,7 +12,7 @@ path = "adapter.rs"
 harness = false
 
 [dependencies]
-tunemesh-core = { path = "../../../crates/tunemesh-core" }
+spotless-core = { path = "../../../crates/spotless-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 fastrand = "2"

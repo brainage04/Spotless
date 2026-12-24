@@ -4,13 +4,13 @@ compile_error!("adapter requires cfg(test)");
 extern crate self as gtk;
 pub use glib;
 
-#[path = "../../../crates/tunemesh/src/config.rs"]
+#[path = "../../../crates/spotless/src/config.rs"]
 mod config;
-#[path = "../../../crates/tunemesh/src/mpv.rs"]
+#[path = "../../../crates/spotless/src/mpv.rs"]
 mod mpv;
-#[path = "../../../crates/tunemesh/src/player.rs"]
+#[path = "../../../crates/spotless/src/player.rs"]
 mod player;
-#[path = "../../../crates/tunemesh/src/store.rs"]
+#[path = "../../../crates/spotless/src/store.rs"]
 mod store;
 
 use serde_json::{Value, json};
@@ -22,7 +22,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use tunemesh_core::{Playlist, library, merge::Bases};
+use spotless_core::{Playlist, library, merge::Bases};
 
 const WAIT: Duration = Duration::from_secs(5);
 const NAME: &str = "Tear";
@@ -53,7 +53,7 @@ impl Drop for Session {
                 .unwrap()
                 .to_str()
                 .unwrap()
-                .starts_with("tunemesh-test-home-")
+                .starts_with("spotless-test-home-")
         );
         if self.home.exists() {
             fs::remove_dir_all(&self.home).expect("remove isolated test home");
@@ -115,7 +115,7 @@ fn settle(s: &store::Store) {
     assert!(!s.is_scanning(), "library scan did not settle");
 }
 
-fn stable_tracks(tracks: &[tunemesh_core::Track]) -> Vec<Value> {
+fn stable_tracks(tracks: &[spotless_core::Track]) -> Vec<Value> {
     tracks
         .iter()
         .map(|track| {
