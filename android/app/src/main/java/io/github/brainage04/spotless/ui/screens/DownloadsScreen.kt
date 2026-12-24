@@ -58,6 +58,7 @@ import io.github.brainage04.spotless.ui.LocalAppViewModel
 import io.github.brainage04.spotless.ui.LocalLibrary
 import io.github.brainage04.spotless.ui.ScreenTitle
 import io.github.brainage04.spotless.ui.theme.Accent
+import io.github.brainage04.spotless.ui.theme.AccentContent
 import io.github.brainage04.spotless.ui.theme.Background
 import io.github.brainage04.spotless.ui.theme.SurfaceHigh
 import io.github.brainage04.spotless.ui.theme.TextSecondary
@@ -167,7 +168,7 @@ fun DownloaderBanner(downloader: Downloader, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(SurfaceHigh).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(AppIcons.Computer, null, tint = if (active) Accent else TextSecondary, modifier = Modifier.size(22.dp))
+        Icon(AppIcons.Computer, null, tint = if (active) AccentContent else TextSecondary, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         Column {
             Text(downloader.description, fontWeight = FontWeight.SemiBold)
@@ -279,10 +280,10 @@ private fun DownloadCard(item: DownloadItem, onCancel: () -> Unit) {
                         count,
                         item.progress?.let { "${(it * 100).toInt()}%" },
                     )
-                    .joinToString(" • ") to Accent
+                    .joinToString(" • ") to AccentContent
             "done" ->
                 "Done" + (if (item.trackCount > 0) " • ${item.trackCount} ${if (item.trackCount == 1) "song" else "songs"}" else "") to
-                    Accent
+                    AccentContent
             "failed" -> "Failed" + count?.let { " • $it done" }.orEmpty() to MaterialTheme.colorScheme.error
             "cancelled" -> "Cancelled" + count?.let { " • $it done" }.orEmpty() to TextSecondary
             else -> Limits.shownLine(state) to TextSecondary
@@ -334,12 +335,12 @@ private fun DownloadCard(item: DownloadItem, onCancel: () -> Unit) {
                 LinearProgressIndicator(
                     progress = { progress.toFloat() },
                     modifier = Modifier.fillMaxWidth(),
-                    color = Accent,
+                    color = AccentContent,
                     drawStopIndicator = {},
                     gapSize = 0.dp,
                 )
             } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Accent)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AccentContent)
             }
         }
         shown.message?.let { message ->

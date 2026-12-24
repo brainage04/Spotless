@@ -58,6 +58,7 @@ import io.github.brainage04.spotless.ui.RowContext
 import io.github.brainage04.spotless.ui.TrackMenu
 import io.github.brainage04.spotless.ui.formatDuration
 import io.github.brainage04.spotless.ui.theme.Accent
+import io.github.brainage04.spotless.ui.theme.AccentContent
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 
 @Composable
@@ -316,7 +317,7 @@ private fun QueueRow(item: MediaItem, track: Track?, index: Int, isCurrent: Bool
         Column(Modifier.weight(1f)) {
             Text(
                 Limits.shownLine(item.title()),
-                color = if (isCurrent) Accent else MaterialTheme.colorScheme.onBackground,
+                color = if (isCurrent) AccentContent else MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

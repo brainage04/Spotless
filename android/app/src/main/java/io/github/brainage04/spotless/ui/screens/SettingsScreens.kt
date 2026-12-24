@@ -51,6 +51,7 @@ import io.github.brainage04.spotless.ui.BackBar
 import io.github.brainage04.spotless.ui.LocalAppViewModel
 import io.github.brainage04.spotless.ui.LocalLibrary
 import io.github.brainage04.spotless.ui.theme.Accent
+import io.github.brainage04.spotless.ui.theme.AccentContent
 import io.github.brainage04.spotless.ui.theme.SurfaceHigh
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 
@@ -114,7 +115,7 @@ fun OnboardingScreen() {
     ) {
         Text("Step 1 of 2", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(12.dp))
-        Icon(AppIcons.Library, null, tint = Accent, modifier = Modifier.size(72.dp))
+        Icon(AppIcons.Library, null, tint = AccentContent, modifier = Modifier.size(72.dp))
         Spacer(Modifier.height(24.dp))
         Text(
             "Allow access to your music",
@@ -183,7 +184,7 @@ fun SyncthingSetupScreen(onDone: () -> Unit) {
             Text("Step 2 of 2", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(12.dp))
         }
-        Icon(AppIcons.Sync, null, tint = Accent, modifier = Modifier.size(56.dp))
+        Icon(AppIcons.Sync, null, tint = AccentContent, modifier = Modifier.size(56.dp))
         Spacer(Modifier.height(16.dp))
         Text("Sync your library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))

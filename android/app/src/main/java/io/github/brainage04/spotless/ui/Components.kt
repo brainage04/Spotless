@@ -67,6 +67,7 @@ import io.github.brainage04.spotless.library.Playlist
 import io.github.brainage04.spotless.library.Track
 import io.github.brainage04.spotless.playback.PlayerUiState
 import io.github.brainage04.spotless.ui.theme.Accent
+import io.github.brainage04.spotless.ui.theme.AccentContent
 import io.github.brainage04.spotless.ui.theme.SurfaceHigh
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 import java.util.Locale
@@ -183,7 +184,7 @@ fun LikeButton(liked: Boolean, onClick: () -> Unit, modifier: Modifier = Modifie
         Icon(
             if (liked) AppIcons.Favorite else AppIcons.FavoriteBorder,
             contentDescription = if (liked) "Remove from Liked Songs" else "Save to Liked Songs",
-            tint = if (liked) Accent else TextSecondary,
+            tint = if (liked) AccentContent else TextSecondary,
             modifier = Modifier.size(size),
         )
     }
@@ -220,7 +221,7 @@ fun TrackRow(
         Column(Modifier.weight(1f)) {
             Text(
                 Limits.shownLine(track.title),
-                color = if (isCurrent) Accent else MaterialTheme.colorScheme.onBackground,
+                color = if (isCurrent) AccentContent else MaterialTheme.colorScheme.onBackground,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

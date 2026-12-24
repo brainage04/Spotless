@@ -50,6 +50,7 @@ import io.github.brainage04.spotless.ui.screens.DownloaderBanner
 import io.github.brainage04.spotless.ui.screens.RequestForm
 import io.github.brainage04.spotless.ui.screens.effectiveSaveAsPlaylists
 import io.github.brainage04.spotless.ui.theme.Accent
+import io.github.brainage04.spotless.ui.theme.AccentContent
 import io.github.brainage04.spotless.ui.theme.AppTheme
 import io.github.brainage04.spotless.ui.theme.Surface
 import io.github.brainage04.spotless.ui.theme.TextSecondary
@@ -108,7 +109,7 @@ private fun ShareSheet(input: String, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.Download, null, tint = Accent)
+                Icon(AppIcons.Download, null, tint = AccentContent)
                 Spacer(Modifier.width(10.dp))
                 Text("Download to Spotless", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
@@ -122,7 +123,7 @@ private fun ShareSheet(input: String, onClose: () -> Unit) {
             when {
                 queued ->
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(AppIcons.Check, null, tint = Accent, modifier = Modifier.size(28.dp))
+                        Icon(AppIcons.Check, null, tint = AccentContent, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             when (val downloader = library.downloader) {

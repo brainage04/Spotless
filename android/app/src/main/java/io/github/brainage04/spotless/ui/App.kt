@@ -1,6 +1,7 @@
 package io.github.brainage04.spotless.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.brainage04.spotless.library.LibraryFormat
 import io.github.brainage04.spotless.library.Track
@@ -60,6 +63,7 @@ import io.github.brainage04.spotless.ui.screens.QueueScreen
 import io.github.brainage04.spotless.ui.screens.SearchScreen
 import io.github.brainage04.spotless.ui.screens.SettingsScreen
 import io.github.brainage04.spotless.ui.screens.SyncthingSetupScreen
+import io.github.brainage04.spotless.ui.theme.AppTheme
 import io.github.brainage04.spotless.ui.theme.Background
 import io.github.brainage04.spotless.ui.theme.TextSecondary
 
@@ -103,19 +107,37 @@ fun App(viewModel: AppViewModel, finish: () -> Unit) {
                         is Screen.PlaylistDetail -> PlaylistScreen(screen.name, padding)
                         Screen.Settings -> SettingsScreen(padding)
                     }
-                    MiniPlayer(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
+                    val miniPlayer = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                    AppTheme(darkTheme = true) { MiniPlayer(miniPlayer) }
                 }
                 BottomBar(viewModel)
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp))
+            if (viewModel.playerExpanded && !viewModel.queueOpen) LightSystemBarIcons()
             AnimatedVisibility(viewModel.playerExpanded, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                NowPlayingScreen()
+                AppTheme(darkTheme = true) { NowPlayingScreen() }
             }
             AnimatedVisibility(viewModel.queueOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 QueueScreen()
             }
         }
         viewModel.dialog?.let { Dialogs(it, viewModel) }
+    }
+}
+
+/** The full-screen player is dark in both modes, so the system bars over it need light icons. */
+@Composable
+private fun LightSystemBarIcons() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val (status, navigation) = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = false
+        bars.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars.isAppearanceLightStatusBars = status
+            bars.isAppearanceLightNavigationBars = navigation
+        }
     }
 }
 
