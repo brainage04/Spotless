@@ -209,7 +209,7 @@ dependencies {
 
 // Jazzer fuzz tests (@FuzzTest in src/test). testDebugUnitTest runs each once per saved input in
 // src/test/resources/<package path>/<Class>Inputs/<method>/ (regression mode). ./gradlew :app:fuzz fuzzes every
-// target for -Pfuzz.seconds seconds each (default 60); an input that fails is saved in that directory and
+// target in turn for -Pfuzz.seconds seconds each (default 60); an input that fails is saved in that directory and
 // becomes a regression input once committed. One task per target, as Jazzer fuzzes one test per JVM.
 val fuzzTargets =
     mapOf(
@@ -218,8 +218,6 @@ val fuzzTargets =
         "library.DownloadInputsFuzzTest" to listOf("pastedText", "sharedText"),
         "library.SanitizeFuzzTest" to listOf("component", "fileName"),
     )
-// Targets that run at once.
-val fuzzLanes = 3
 val fuzzSeconds = providers.gradleProperty("fuzz.seconds").orElse("60")
 val fuzzTasks = fuzzTargets.flatMap { (testClass, methods) ->
     methods.map { method ->
@@ -240,10 +238,10 @@ val fuzzTasks = fuzzTargets.flatMap { (testClass, methods) ->
     }
 }
 
-fuzzTasks.zip(fuzzTasks.drop(fuzzLanes)) { earlier, later -> later.configure { mustRunAfter(earlier) } }
+fuzzTasks.zipWithNext { earlier, later -> later.configure { mustRunAfter(earlier) } }
 
 tasks.register("fuzz") {
-    description = "Fuzzes every Jazzer target for -Pfuzz.seconds seconds each (default 60)."
+    description = "Fuzzes every Jazzer target in turn for -Pfuzz.seconds seconds each (default 60)."
     group = "verification"
     dependsOn(fuzzTasks)
 }
