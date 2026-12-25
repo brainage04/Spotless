@@ -20,6 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.junit.runners.model.FrameworkMethod
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -28,6 +29,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.internal.bytecode.InstrumentationConfiguration
 import org.robolectric.shadows.ShadowEnvironment
 
 private const val LINKS = "Links or searches, one per line"
@@ -43,8 +45,16 @@ class AllFilesAccess : ShadowEnvironment() {
     }
 }
 
+/** The fuzz tests run in the same process and add calls to Jazzer to the app's classes, which Robolectric's own copy of them has to find. */
+class RunnerBesideJazzer(testClass: Class<*>) : RobolectricTestRunner(testClass) {
+    override fun createClassLoaderConfig(method: FrameworkMethod): InstrumentationConfiguration =
+        InstrumentationConfiguration.Builder(super.createClassLoaderConfig(method))
+            .doNotAcquirePackage("com.code_intelligence.jazzer.")
+            .build()
+}
+
 /** Android closes an app in the background and starts it again, here on a phone turned sideways, with nothing but the state it saved. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(RunnerBesideJazzer::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp", shadows = [AllFilesAccess::class])
 class TypedTextTest {
     @get:Rule val compose = createEmptyComposeRule()
