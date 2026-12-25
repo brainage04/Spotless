@@ -42,6 +42,9 @@ sealed interface Screen {
 // Android refuses more than 1 MB for the whole app: https://developer.android.com/reference/android/os/TransactionTooLargeException
 private const val MAX_SAVED_DIALOG_BYTES = 256 * 1024
 
+/** Counted before anything is written: a playlist may hold 250,000 songs, and its list reads each one only when asked. */
+internal const val MAX_SAVED_DIALOG_SONGS = 1000
+
 @Serializable
 sealed interface DialogRequest {
     @Serializable data class AddToPlaylist(val tracks: List<Track>) : DialogRequest
@@ -53,6 +56,20 @@ sealed interface DialogRequest {
     @Serializable data class DeletePlaylist(val name: String) : DialogRequest
 
     @Serializable data class DeleteTrack(val track: Track) : DialogRequest
+
+    /** Null when there is too much of it to save. */
+    fun toSaved(): ByteArray? {
+        val songs =
+            when (this) {
+                is AddToPlaylist -> tracks.size
+                is CreatePlaylist -> tracks.size
+                is RenamePlaylist,
+                is DeletePlaylist,
+                is DeleteTrack -> 0
+            }
+        if (songs > MAX_SAVED_DIALOG_SONGS) return null
+        return Json.encodeToString(serializer(), this).encodeToByteArray().takeIf { it.size <= MAX_SAVED_DIALOG_BYTES }
+    }
 }
 
 class AppViewModel(application: Application, state: SavedStateHandle) : AndroidViewModel(application) {
@@ -83,10 +100,9 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
     init {
         state.setSavedStateProvider(KEY_SAVED) {
             val screens = SavedScreens(tab, stacks.mapValues { it.value.toList() })
-            val request = dialog?.let { Json.encodeToString(DialogRequest.serializer(), it).encodeToByteArray() }
             Bundle().apply {
                 putString(KEY_SCREENS, Json.encodeToString(SavedScreens.serializer(), screens))
-                if (request != null && request.size <= MAX_SAVED_DIALOG_BYTES) putByteArray(KEY_DIALOG, request)
+                putByteArray(KEY_DIALOG, dialog?.toSaved())
             }
         }
     }

@@ -110,4 +110,17 @@ class TypedTextTest {
         compose.onNodeWithText("Create").performClick()
         compose.waitUntil(SAVE_TIMEOUT_MS) { library.root.walk().any { it.name == "Road trip.m3u8" && song.path in it.readText() } }
     }
+
+    @Test
+    fun aPlaylistTooLongToSaveIsNotRead() {
+        val songs =
+            object : AbstractList<Track>() {
+                override val size = MAX_SAVED_DIALOG_SONGS + 1
+
+                override fun get(index: Int): Track = error("read song $index")
+            }
+        ViewModelProvider(activity.get())[AppViewModel::class.java].dialog = DialogRequest.CreatePlaylist(songs)
+        closeAndRestore()
+        compose.onNode(hasSetTextAction() and hasText("Name")).assertDoesNotExist()
+    }
 }
