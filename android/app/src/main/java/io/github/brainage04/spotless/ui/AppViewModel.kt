@@ -37,18 +37,22 @@ sealed interface Screen {
 }
 
 /** What Android keeps while the app is closed in the background. */
-@Serializable private class SavedScreens(val tab: Tab, val stacks: Map<Tab, List<Screen>>, val renaming: String?)
+@Serializable private class SavedScreens(val tab: Tab, val stacks: Map<Tab, List<Screen>>)
 
+// Android refuses more than 1 MB for the whole app: https://developer.android.com/reference/android/os/TransactionTooLargeException
+private const val MAX_SAVED_DIALOG_BYTES = 256 * 1024
+
+@Serializable
 sealed interface DialogRequest {
-    data class AddToPlaylist(val tracks: List<Track>) : DialogRequest
+    @Serializable data class AddToPlaylist(val tracks: List<Track>) : DialogRequest
 
-    data class CreatePlaylist(val tracks: List<Track>) : DialogRequest
+    @Serializable data class CreatePlaylist(val tracks: List<Track>) : DialogRequest
 
-    data class RenamePlaylist(val name: String) : DialogRequest
+    @Serializable data class RenamePlaylist(val name: String) : DialogRequest
 
-    data class DeletePlaylist(val name: String) : DialogRequest
+    @Serializable data class DeletePlaylist(val name: String) : DialogRequest
 
-    data class DeleteTrack(val track: Track) : DialogRequest
+    @Serializable data class DeleteTrack(val track: Track) : DialogRequest
 }
 
 class AppViewModel(application: Application, state: SavedStateHandle) : AndroidViewModel(application) {
@@ -57,7 +61,10 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
     val covers = app.covers
     val player = PlayerConnection(application, app.playbackState)
 
-    private val saved = state.get<Bundle>(KEY_SCREENS)?.getString(KEY_SCREENS)?.let { Json.decodeFromString(SavedScreens.serializer(), it) }
+    private val restored = state.get<Bundle>(KEY_SAVED)
+    private val saved = restored?.getString(KEY_SCREENS)?.let { Json.decodeFromString(SavedScreens.serializer(), it) }
+    private val savedDialog =
+        restored?.getByteArray(KEY_DIALOG)?.let { Json.decodeFromString(DialogRequest.serializer(), it.decodeToString()) }
 
     var tab by mutableStateOf(saved?.tab ?: Tab.Home)
         private set
@@ -66,7 +73,7 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
         Tab.entries.associateWith { (saved?.stacks?.get(it) ?: listOf(Screen.Root)).toMutableStateList() }
     var playerExpanded by mutableStateOf(false)
     var queueOpen by mutableStateOf(false)
-    var dialog by mutableStateOf<DialogRequest?>(saved?.renaming?.let(DialogRequest::RenamePlaylist))
+    var dialog by mutableStateOf(savedDialog)
     var playingFrom by mutableStateOf(app.getSharedPreferences("playback", 0).getString(KEY_CONTEXT, "").orEmpty())
         private set
 
@@ -74,9 +81,13 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
         private set
 
     init {
-        state.setSavedStateProvider(KEY_SCREENS) {
-            val screens = SavedScreens(tab, stacks.mapValues { it.value.toList() }, (dialog as? DialogRequest.RenamePlaylist)?.name)
-            Bundle().apply { putString(KEY_SCREENS, Json.encodeToString(SavedScreens.serializer(), screens)) }
+        state.setSavedStateProvider(KEY_SAVED) {
+            val screens = SavedScreens(tab, stacks.mapValues { it.value.toList() })
+            val request = dialog?.let { Json.encodeToString(DialogRequest.serializer(), it).encodeToByteArray() }
+            Bundle().apply {
+                putString(KEY_SCREENS, Json.encodeToString(SavedScreens.serializer(), screens))
+                if (request != null && request.size <= MAX_SAVED_DIALOG_BYTES) putByteArray(KEY_DIALOG, request)
+            }
         }
     }
 
@@ -165,6 +176,8 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
 
     companion object {
         private const val KEY_CONTEXT = "playingFrom"
+        private const val KEY_SAVED = "saved"
         private const val KEY_SCREENS = "screens"
+        private const val KEY_DIALOG = "dialog"
     }
 }

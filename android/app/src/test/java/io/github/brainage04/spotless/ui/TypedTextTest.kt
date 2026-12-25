@@ -11,8 +11,11 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
 import io.github.brainage04.spotless.MainActivity
 import io.github.brainage04.spotless.SpotlessApp
+import io.github.brainage04.spotless.library.RawTags
+import io.github.brainage04.spotless.library.Track
 import io.github.brainage04.spotless.playback.PlaybackService
 import org.junit.After
 import org.junit.Before
@@ -33,6 +36,7 @@ import org.robolectric.internal.bytecode.InstrumentationConfiguration
 import org.robolectric.shadows.ShadowEnvironment
 
 private const val LINKS = "Links or searches, one per line"
+private const val SAVE_TIMEOUT_MS = 10_000L
 
 /** The user granted All files access. Robolectric has no shared storage to grant it on. */
 @Implements(Environment::class)
@@ -45,7 +49,7 @@ class AllFilesAccess : ShadowEnvironment() {
     }
 }
 
-/** The fuzz tests run in the same process and add calls to Jazzer to the app's classes, which Robolectric's own copy of them has to find. */
+/** The fuzz tests run in the same process and add calls to Jazzer to the app's classes, which Robolectric's own copy has to find. */
 class RunnerBesideJazzer(testClass: Class<*>) : RobolectricTestRunner(testClass) {
     override fun createClassLoaderConfig(method: FrameworkMethod): InstrumentationConfiguration =
         InstrumentationConfiguration.Builder(super.createClassLoaderConfig(method))
@@ -94,5 +98,16 @@ class TypedTextTest {
         compose.onNode(hasSetTextAction() and hasText(LINKS)).performTextInput("artist - song")
         closeAndRestore()
         compose.onNode(hasSetTextAction() and hasText(LINKS)).assertTextContains("artist - song")
+    }
+
+    @Test
+    fun aNewPlaylistsNameAndSongsComeBack() {
+        val song = Track.fromTags("Artist/Album/Song.mp3", RawTags(), size = 1, modifiedMs = 1)
+        ViewModelProvider(activity.get())[AppViewModel::class.java].dialog = DialogRequest.CreatePlaylist(listOf(song))
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("Road trip")
+        closeAndRestore()
+        compose.onNode(hasSetTextAction() and hasText("Name")).assertTextContains("Road trip")
+        compose.onNodeWithText("Create").performClick()
+        compose.waitUntil(SAVE_TIMEOUT_MS) { library.root.walk().any { it.name == "Road trip.m3u8" && song.path in it.readText() } }
     }
 }
