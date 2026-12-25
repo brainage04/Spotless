@@ -1,5 +1,6 @@
 package io.github.brainage04.spotless.ui
 
+import android.content.ComponentName
 import android.os.Bundle
 import android.os.Environment
 import android.os.Parcel
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.github.brainage04.spotless.MainActivity
 import io.github.brainage04.spotless.SpotlessApp
+import io.github.brainage04.spotless.playback.PlaybackService
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -21,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -52,6 +55,7 @@ class TypedTextTest {
     @Before
     fun open() {
         val app = RuntimeEnvironment.getApplication() as SpotlessApp
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         app.settings.syncthingSetupSeen = true
         app.repository.setLibraryRoot(library.root.absolutePath)
         activity = Robolectric.buildActivity(MainActivity::class.java).setup()
