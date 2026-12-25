@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,7 +62,9 @@ import io.github.brainage04.spotless.ui.theme.TextSecondary
 fun SettingsScreen(contentPadding: PaddingValues) {
     val viewModel = LocalAppViewModel.current
     val library = LocalLibrary.current
-    var path by rememberSaveable(library.root.absolutePath) { mutableStateOf(library.root.absolutePath) }
+    val root = library.root.absolutePath
+    val folder = rememberSaveable(root, saver = TextFieldState.Saver) { TextFieldState(root) }
+    val path = folder.text.toString()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = contentPadding.calculateBottomPadding())) {
         BackBar("Settings", onBack = { viewModel.back() })
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,16 +74,16 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            OutlinedTextField(value = path, onValueChange = { path = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(state = folder, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { viewModel.repository.setLibraryRoot(path) },
-                    enabled = path.isNotBlank() && path.trim() != library.root.absolutePath,
+                    enabled = path.isNotBlank() && path.trim() != root,
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
                 ) {
                     Text("Save")
                 }
-                OutlinedButton(onClick = { path = AppSettings.defaultRoot().absolutePath }) { Text("Default") }
+                OutlinedButton(onClick = { folder.setTextAndPlaceCursorAtEnd(AppSettings.defaultRoot().absolutePath) }) { Text("Default") }
                 OutlinedButton(onClick = { viewModel.repository.refreshAsync() }) { Text(if (library.scanning) "Scanning…" else "Rescan") }
             }
             library.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,10 +85,11 @@ class ShareActivity : ComponentActivity() {
 private fun ShareSheet(input: String, onClose: () -> Unit) {
     val app = LocalContext.current.applicationContext as SpotlessApp
     val library by app.repository.state.collectAsStateWithLifecycle()
-    var playlist by remember { mutableStateOf("") }
-    var saveAsPlaylists by remember { mutableStateOf<Boolean?>(null) }
+    val request = rememberTextFieldState(input)
+    val playlist = rememberTextFieldState()
+    var saveAsPlaylists by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var submitting by remember { mutableStateOf(false) }
-    var queued by remember { mutableStateOf(false) }
+    var queued by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(queued) {
         if (queued) {
@@ -156,10 +159,8 @@ private fun ShareSheet(input: String, onClose: () -> Unit) {
                         RequestForm(
                             hasAccess = library.hasAccess,
                             playlists = library.playlists,
-                            input = input,
-                            onInput = {},
+                            input = request,
                             playlist = playlist,
-                            onPlaylist = { playlist = it },
                             saveAsPlaylists = saveAsPlaylists,
                             onSaveAsPlaylists = { saveAsPlaylists = it },
                             submitting = submitting,
@@ -167,7 +168,7 @@ private fun ShareSheet(input: String, onClose: () -> Unit) {
                                 submitting = true
                                 app.repository.submitDownloads(
                                     input,
-                                    playlist.ifBlank { null },
+                                    playlist.text.toString().ifBlank { null },
                                     effectiveSaveAsPlaylists(input, saveAsPlaylists),
                                 ) { result ->
                                     submitting = false
