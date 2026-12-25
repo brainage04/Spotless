@@ -440,6 +440,42 @@ mod tests {
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 
+    /// Re-enabling while a root change has a stop in flight must not leave
+    /// the downloader enabled but parked in Off with no child or retry.
+    #[test]
+    fn reenabling_while_a_stop_is_in_flight_does_not_stick_off() {
+        let root = std::env::temp_dir().join(format!("spotless-reenable-{}", std::process::id()));
+        let d = Downloader::new(root.clone(), false);
+        d.enabled.set(true);
+        d.pid.set(Some(i32::MAX));
+        d.stopping.set(false);
+        d.restart_when_stopped.set(false);
+        *d.state.borrow_mut() = State::Running;
+        d.set_root(root.join("moved"));
+        d.set_enabled(false);
+        d.set_enabled(true);
+        d.on_exit(i32::MAX, 0);
+        let stuck = d.enabled.get() && d.pid.get().is_none() && matches!(*d.state.borrow(), State::Off);
+        assert!(!stuck, "enabled downloader stuck Off with no child and no retry after re-enable");
+    }
+
+    /// stop() while a retry timer is armed must clear the Restarting state
+    /// it cancels, not leave it armed forever with no timer.
+    #[test]
+    fn stop_during_retry_clears_the_restarting_state() {
+        let root = std::env::temp_dir().join(format!("spotless-stop-retry-{}", std::process::id()));
+        let d = Downloader::new(root, false);
+        let id = glib::timeout_add_local_once(Duration::from_secs(60), || {});
+        *d.retry.borrow_mut() = Some(id);
+        *d.state.borrow_mut() = State::Restarting {
+            at: Instant::now() + Duration::from_secs(60),
+            reason: "stopped unexpectedly".into(),
+        };
+        d.stop();
+        let stuck = matches!(*d.state.borrow(), State::Restarting { .. }) && d.retry.borrow().is_none();
+        assert!(!stuck, "stop() cancelled the retry timer but left State::Restarting armed forever");
+    }
+
     /// Pending requests are counted by file name: one this device cannot
     /// read (or parse) still waits for the worker, and nothing is read.
     #[test]
