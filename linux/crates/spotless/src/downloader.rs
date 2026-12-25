@@ -555,10 +555,6 @@ impl Downloader {
         }));
     }
 
-    pub fn stop(&self) {
-        self.dispatch(Event::Stop);
-    }
-
     pub fn stop_blocking(&self) {
         let pid = match &*self.state.borrow() {
             DownloaderState::Running { pid, .. } | DownloaderState::Stopping { pid, .. } => {
@@ -757,7 +753,7 @@ mod tests {
             failures: 1,
             reason: "stopped unexpectedly".into(),
         };
-        d.stop();
+        d.dispatch(Event::Stop);
         assert!(
             matches!(*d.state.borrow(), DownloaderState::Off),
             "stop() left the downloader waiting in {:?}",
