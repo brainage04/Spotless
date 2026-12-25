@@ -33,7 +33,10 @@ private const val LINKS = "Links or searches, one per line"
 @Implements(Environment::class)
 class AllFilesAccess : ShadowEnvironment() {
     companion object {
-        @Implementation @JvmStatic fun isExternalStorageManager(): Boolean = true
+        @Suppress("FunctionOnlyReturningConstant") // the signature is Android's
+        @Implementation
+        @JvmStatic
+        fun isExternalStorageManager(): Boolean = true
     }
 }
 

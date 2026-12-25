@@ -37,8 +37,7 @@ sealed interface Screen {
 }
 
 /** What Android keeps while the app is closed in the background. */
-@Serializable
-private class SavedScreens(val tab: Tab, val stacks: Map<Tab, List<Screen>>, val renaming: String?)
+@Serializable private class SavedScreens(val tab: Tab, val stacks: Map<Tab, List<Screen>>, val renaming: String?)
 
 sealed interface DialogRequest {
     data class AddToPlaylist(val tracks: List<Track>) : DialogRequest
