@@ -555,6 +555,10 @@ impl Downloader {
         }));
     }
 
+    pub fn stop(&self) {
+        self.dispatch(Event::Stop);
+    }
+
     pub fn stop_blocking(&self) {
         let pid = match &*self.state.borrow() {
             DownloaderState::Running { pid, .. } | DownloaderState::Stopping { pid, .. } => {
@@ -562,7 +566,7 @@ impl Downloader {
             }
             _ => None,
         };
-        self.dispatch(Event::Stop);
+        self.stop();
         let Some(pid) = pid else { return };
         let deadline = Instant::now() + STOP_GRACE;
         while !exited(pid) {
