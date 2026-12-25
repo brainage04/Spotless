@@ -753,7 +753,7 @@ mod tests {
             failures: 1,
             reason: "stopped unexpectedly".into(),
         };
-        d.dispatch(Event::Stop);
+        d.stop();
         assert!(
             matches!(*d.state.borrow(), DownloaderState::Off),
             "stop() left the downloader waiting in {:?}",
