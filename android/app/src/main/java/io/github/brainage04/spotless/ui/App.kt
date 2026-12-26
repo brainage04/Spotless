@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,9 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -278,18 +278,19 @@ private fun AddToPlaylistDialog(tracks: List<Track>, viewModel: AppViewModel, on
 
 @Composable
 private fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
-    val reserved = name.trim().equals(LibraryFormat.LIKED_SONGS, ignoreCase = true)
+    val field = rememberTextFieldState(initial)
+    val name = field.text.trim().toString()
+    val reserved = name.equals(LibraryFormat.LIKED_SONGS, ignoreCase = true)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") })
+                OutlinedTextField(state = field, lineLimits = TextFieldLineLimits.SingleLine, label = { Text("Name") })
                 if (reserved) Text("\"${LibraryFormat.LIKED_SONGS}\" is reserved", color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank() && !reserved) { Text(confirm) } },
+        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotEmpty() && !reserved) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

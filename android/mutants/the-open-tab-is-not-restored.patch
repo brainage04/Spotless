@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt b/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt
+index 2cce590..2020ee8 100644
+--- a/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt
++++ b/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt
+@@ -83,7 +83,7 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
+     private val savedDialog =
+         restored?.getByteArray(KEY_DIALOG)?.let { Json.decodeFromString(DialogRequest.serializer(), it.decodeToString()) }
+ 
+-    var tab by mutableStateOf(saved?.tab ?: Tab.Home)
++    var tab by mutableStateOf(Tab.Home)
+         private set
+ 
+     private val stacks: Map<Tab, SnapshotStateList<Screen>> =

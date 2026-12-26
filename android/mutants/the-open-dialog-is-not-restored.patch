@@ -1,0 +1,13 @@
+diff --git a/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt b/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt
+index 2cce590..6f44ed9 100644
+--- a/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt
++++ b/android/app/src/main/java/io/github/brainage04/spotless/ui/AppViewModel.kt
+@@ -90,7 +90,7 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
+         Tab.entries.associateWith { (saved?.stacks?.get(it) ?: listOf(Screen.Root)).toMutableStateList() }
+     var playerExpanded by mutableStateOf(false)
+     var queueOpen by mutableStateOf(false)
+-    var dialog by mutableStateOf(savedDialog)
++    var dialog by mutableStateOf<DialogRequest?>(null)
+     var playingFrom by mutableStateOf(app.getSharedPreferences("playback", 0).getString(KEY_CONTEXT, "").orEmpty())
+         private set
+ 

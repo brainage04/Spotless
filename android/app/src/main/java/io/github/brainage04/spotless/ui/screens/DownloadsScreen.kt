@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -72,8 +77,8 @@ private val WarningColor: Color
 fun DownloadsScreen(contentPadding: PaddingValues) {
     val viewModel = LocalAppViewModel.current
     val library = LocalLibrary.current
-    var input by rememberSaveable { mutableStateOf("") }
-    var playlist by rememberSaveable { mutableStateOf("") }
+    val input = rememberTextFieldState()
+    val playlist = rememberTextFieldState()
     var saveAsPlaylists by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var submitting by remember { mutableStateOf(false) }
     // The list is read, and polled, only while this screen is shown.
@@ -91,22 +96,20 @@ fun DownloadsScreen(contentPadding: PaddingValues) {
                 hasAccess = library.hasAccess,
                 playlists = library.playlists,
                 input = input,
-                onInput = { input = it },
                 playlist = playlist,
-                onPlaylist = { playlist = it },
                 saveAsPlaylists = saveAsPlaylists,
                 onSaveAsPlaylists = { saveAsPlaylists = it },
                 submitting = submitting,
                 onSubmit = {
                     submitting = true
                     viewModel.repository.submitDownloads(
-                        input,
-                        playlist.ifBlank { null },
-                        effectiveSaveAsPlaylists(input, saveAsPlaylists),
+                        input.text.toString(),
+                        playlist.text.toString().ifBlank { null },
+                        effectiveSaveAsPlaylists(input.text.toString(), saveAsPlaylists),
                     ) { result ->
                         submitting = false
                         if (result.isSuccess) {
-                            input = ""
+                            input.clearText()
                             saveAsPlaylists = null
                         }
                     }
@@ -185,10 +188,8 @@ fun DownloaderBanner(downloader: Downloader, modifier: Modifier = Modifier) {
 fun RequestForm(
     hasAccess: Boolean,
     playlists: List<Playlist>,
-    input: String,
-    onInput: (String) -> Unit,
-    playlist: String,
-    onPlaylist: (String) -> Unit,
+    input: TextFieldState,
+    playlist: TextFieldState,
     saveAsPlaylists: Boolean?,
     onSaveAsPlaylists: (Boolean) -> Unit,
     submitting: Boolean,
@@ -196,27 +197,26 @@ fun RequestForm(
     showInput: Boolean = true,
 ) {
     var pickerOpen by remember { mutableStateOf(false) }
-    val lines = DownloadInputs.lines(input)
-    val save = effectiveSaveAsPlaylists(input, saveAsPlaylists)
+    val typed = input.text.toString()
+    val lines = DownloadInputs.lines(typed)
+    val save = effectiveSaveAsPlaylists(typed, saveAsPlaylists)
+    val hasPlaylist = playlist.text.isNotBlank()
     ClearFocusWhenImeHidden()
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (showInput) {
             OutlinedTextField(
-                value = input,
-                onValueChange = onInput,
+                state = input,
                 label = { Text("Links or searches, one per line") },
                 placeholder = { Text("https://music.youtube.com/… or artist – song") },
-                minLines = 2,
-                maxLines = 8,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 8),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
         Box {
             OutlinedTextField(
-                value = playlist,
-                onValueChange = onPlaylist,
+                state = playlist,
                 label = { Text("Add to playlist (optional)") },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 trailingIcon = {
                     IconButton(onClick = { pickerOpen = true }) { Icon(AppIcons.Down, "Choose playlist") }
                 },
@@ -226,7 +226,7 @@ fun RequestForm(
                 DropdownMenuItem(
                     text = { Text("No playlist") },
                     onClick = {
-                        onPlaylist("")
+                        playlist.clearText()
                         pickerOpen = false
                     },
                 )
@@ -234,7 +234,7 @@ fun RequestForm(
                     DropdownMenuItem(
                         text = { Text(option.name) },
                         onClick = {
-                            onPlaylist(option.name)
+                            playlist.setTextAndPlaceCursorAtEnd(option.name)
                             pickerOpen = false
                         },
                     )
@@ -245,13 +245,13 @@ fun RequestForm(
             Column(Modifier.weight(1f)) {
                 Text("Save playlists as Spotless playlists")
                 Text(
-                    if (playlist.isBlank()) "Playlist and album links get a playlist named after the source"
-                    else "Not used when a playlist is chosen",
+                    if (hasPlaylist) "Not used when a playlist is chosen"
+                    else "Playlist and album links get a playlist named after the source",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Switch(checked = save && playlist.isBlank(), onCheckedChange = onSaveAsPlaylists, enabled = playlist.isBlank())
+            Switch(checked = save && !hasPlaylist, onCheckedChange = onSaveAsPlaylists, enabled = !hasPlaylist)
         }
         Button(
             onClick = onSubmit,

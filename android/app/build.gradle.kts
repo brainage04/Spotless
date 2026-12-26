@@ -7,6 +7,7 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.android.application)
@@ -112,7 +113,10 @@ android {
     }
     // JUnit 5 for the Jazzer fuzz tests; the vintage engine runs the JUnit 4 tests.
     testOptions {
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all {
+            it.useJUnitPlatform()
+            it.testLogging.exceptionFormat = TestExceptionFormat.FULL
+        }
         unitTests.isIncludeAndroidResources = true
         // The stress test generates its library in one test and uses it in the next; the orchestrator runs each test in a process of its
         // own, so the app is measured without the generator's garbage and writes (HostileLibraryTest).
@@ -177,6 +181,14 @@ androidComponents {
         )
     }
 }
+
+val checkTypedText by
+    tasks.registering(Exec::class) {
+        description = "Fails when a text field would lose what was typed."
+        commandLine("python3", rootProject.file("check-typed-text.py"))
+    }
+
+tasks.named("preBuild") { dependsOn(checkTypedText) }
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))

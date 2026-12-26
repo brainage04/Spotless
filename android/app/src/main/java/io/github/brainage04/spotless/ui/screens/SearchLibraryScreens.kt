@@ -22,6 +22,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -76,7 +80,8 @@ import kotlinx.coroutines.withContext
 fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher = Dispatchers.Default) {
     val viewModel = LocalAppViewModel.current
     val library = LocalLibrary.current
-    var query by rememberSaveable { mutableStateOf("") }
+    val search = rememberTextFieldState()
+    val query = search.text.toString()
     val index = library.index
     val results by
         produceState<SearchResults?>(null, query, index, library.playlists) {
@@ -100,7 +105,7 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
     ClearFocusWhenImeHidden()
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Search")
-        SearchField(query, onQueryChange = { query = it })
+        SearchField(search)
         if (query.isBlank()) {
             if (index.artists.isEmpty()) return@Column
             Text(
@@ -187,17 +192,16 @@ fun SearchScreen(contentPadding: PaddingValues, background: CoroutineDispatcher 
 }
 
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun SearchField(state: TextFieldState) {
     val field = if (LightMode) SurfaceHigh else Color.White
     TextField(
-        value = query,
-        onValueChange = onQueryChange,
+        state = state,
         placeholder = { Text("What do you want to listen to?", color = Color(0xFF535353)) },
         leadingIcon = { Icon(AppIcons.Search, null, tint = Color.Black) },
         trailingIcon = {
-            if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) { Icon(AppIcons.Close, "Clear", tint = Color.Black) }
+            if (state.text.isNotEmpty()) IconButton(onClick = { state.clearText() }) { Icon(AppIcons.Close, "Clear", tint = Color.Black) }
         },
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         shape = RoundedCornerShape(8.dp),
         colors =
