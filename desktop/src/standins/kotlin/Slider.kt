@@ -1,5 +1,4 @@
 @file:JvmName("SliderStandIn")
-@file:Suppress("PackageDirectoryMismatch")
 
 package androidx.compose.material3
 

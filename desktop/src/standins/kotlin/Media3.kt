@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package androidx.media3.common
 
 class MediaMetadata(val title: CharSequence?, val artist: CharSequence?, val albumTitle: CharSequence?)

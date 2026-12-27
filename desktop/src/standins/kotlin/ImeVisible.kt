@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package androidx.compose.foundation.layout
 
 /** A desktop has no on-screen keyboard. */

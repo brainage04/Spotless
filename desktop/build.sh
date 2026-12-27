@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the trial into desktop/build/compose/binaries/main-release/app/spotless-compose, from the repository root:
+# Build the trial in desktop/build/compose/binaries/main-release/app/spotless-compose from the repo root:
 #   nix develop -c desktop/bench/run.sh desktop/bench-out --rounds 5
 # The build starts the app once to make its start-up cache, so it runs in a headless compositor with a silent audio
 # output and a small generated library.

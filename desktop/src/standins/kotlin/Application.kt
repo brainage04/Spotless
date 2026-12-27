@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package android.app
 
 import android.content.SharedPreferences
@@ -7,5 +5,8 @@ import android.content.SharedPreferences
 open class Application {
     private val preferences = HashMap<String, SharedPreferences>()
 
-    @Suppress("UNUSED_PARAMETER") fun getSharedPreferences(name: String, mode: Int) = preferences.getOrPut(name) { SharedPreferences() }
+    fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+        require(mode == 0) { "Only private preferences are supported" }
+        return preferences.getOrPut(name) { SharedPreferences() }
+    }
 }

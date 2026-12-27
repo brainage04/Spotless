@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package android.os
 
 import java.io.File
@@ -17,7 +15,8 @@ object Environment {
 }
 
 /** Reports every change of a folder's entries, whatever [mask] asks for. */
-abstract class FileObserver(private val directory: File, @Suppress("UNUSED_PARAMETER") mask: Int) {
+@Suppress("UNUSED_PARAMETER") // WatchService watches all entry changes, not Android's event mask.
+abstract class FileObserver(private val directory: File, mask: Int) {
     private var key: WatchKey? = null
 
     abstract fun onEvent(event: Int, path: String?)

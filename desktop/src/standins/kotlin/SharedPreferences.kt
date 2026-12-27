@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package android.content
 
 /** Holds the values for one run: the window keeps nothing of its own, the player saves its queue itself. */

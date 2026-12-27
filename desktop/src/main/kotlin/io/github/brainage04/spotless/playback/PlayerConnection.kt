@@ -36,7 +36,8 @@ data class PlayerUiState(
 }
 
 /** The Android app's player connection, with the Rust player behind it. */
-class PlayerConnection(application: Application, @Suppress("UNUSED_PARAMETER") state: PlaybackState) {
+@Suppress("UNUSED_PARAMETER") // The Rust player owns the queue and library root.
+class PlayerConnection(application: Application, state: PlaybackState) {
     private val app = application as SpotlessApp
 
     private val _ui = MutableStateFlow(PlayerUiState())
@@ -89,16 +90,13 @@ class PlayerConnection(application: Application, @Suppress("UNUSED_PARAMETER") s
 
     fun disconnect() = SpotlessCore.stop()
 
-    @Suppress("UNUSED_PARAMETER") // the player knows its library
     fun play(root: File, tracks: List<Track>, startIndex: Int, shuffle: Boolean? = null) {
         val name = app.viewModel.playingFrom
         SpotlessCore.send(CoreCommand.Play(name, tracks.map(Track::path), startIndex.coerceAtLeast(0), shuffle))
     }
 
-    @Suppress("UNUSED_PARAMETER")
     fun playNext(root: File, tracks: List<Track>) = SpotlessCore.send(CoreCommand.PlayNext(tracks.map(Track::path)))
 
-    @Suppress("UNUSED_PARAMETER")
     fun addToQueue(root: File, tracks: List<Track>) = SpotlessCore.send(CoreCommand.AddToQueue(tracks.map(Track::path)))
 
     fun removeAt(index: Int) = SpotlessCore.send(CoreCommand.RemoveAt(index))

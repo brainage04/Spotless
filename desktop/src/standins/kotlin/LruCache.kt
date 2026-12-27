@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package android.util
 
 open class LruCache<K : Any, V : Any>(private val maxSize: Int) {

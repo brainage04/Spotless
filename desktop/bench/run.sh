@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds both apps and measures them, from the repository root on a NixOS machine with a graphics card and PipeWire:
+# Build and measure both apps from the repo root on NixOS with a graphics card and PipeWire:
 #   nix develop -c desktop/bench/run.sh OUT [bench.py arguments]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)

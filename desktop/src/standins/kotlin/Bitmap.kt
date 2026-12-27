@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package android.graphics
 
 import java.io.File
@@ -40,7 +38,7 @@ class Bitmap(val pixels: Pixels) {
         fun createBitmap(source: Bitmap, x: Int, y: Int, width: Int, height: Int): Bitmap =
             draw(source, Rect.makeXYWH(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat()), width, height)
 
-        @Suppress("UNUSED_PARAMETER")
+        @Suppress("UNUSED_PARAMETER") // The Skia adapter always filters scaled images.
         fun createScaledBitmap(source: Bitmap, width: Int, height: Int, filter: Boolean): Bitmap =
             draw(source, Rect.makeWH(source.width.toFloat(), source.height.toFloat()), width, height)
 

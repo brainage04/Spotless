@@ -1,5 +1,4 @@
 @file:JvmName("BitmapStandIn")
-@file:Suppress("PackageDirectoryMismatch")
 
 package androidx.compose.ui.graphics
 

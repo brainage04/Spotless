@@ -1,5 +1,3 @@
-@file:Suppress("PackageDirectoryMismatch")
-
 package android.media
 
 import io.github.brainage04.spotless.playback.SpotlessCore
