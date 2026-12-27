@@ -108,7 +108,6 @@
     <ID>ReturnCount:CoverLoader.kt:CoverLoader$fun load: Bitmap?</ID>
     <ID>ReturnCount:CoverLoader.kt:CoverLoader$private fun decodeSampled: Bitmap?</ID>
     <ID>ReturnCount:CoverLoader.kt:CoverLoader$private fun extract: ByteArray?</ID>
-    <ID>ReturnCount:CoverLoader.kt:CoverLoader$private fun scaleToJpeg: ByteArray?</ID>
     <ID>ReturnCount:Downloads.kt:Downloader.Companion$fun of: Downloader</ID>
     <ID>ReturnCount:LibraryFormat.kt:LibraryFormat$fun isAudioPath: Boolean</ID>
     <ID>ReturnCount:LibraryRepository.kt:LibraryRepository$fun track: Track?</ID>

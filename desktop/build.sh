@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Build the trial in desktop/build/compose/binaries/main-release/app/spotless-compose from the repo root:
-#   nix develop -c desktop/bench/run.sh desktop/bench-out --rounds 5
+# bench/run.sh supplies the tool paths, Cargo target and audio server.
 # The build starts the app once to make its start-up cache, so it runs in a headless compositor with a silent audio
 # output and a small generated library.
 set -euo pipefail

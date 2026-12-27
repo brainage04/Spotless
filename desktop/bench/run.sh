@@ -50,6 +50,9 @@ apps=(--gtk "$gtk" --compose "$compose" --compose-libraries "$libraries" --libra
 	nproc
 	lscpu
 	cargo --version
+	git -C "$root" rev-parse HEAD
+	"$(package jdk25^out)/lib/openjdk/bin/java" -version 2>&1
+	grep distributionUrl "$root/android/gradle/wrapper/gradle-wrapper.properties"
 	sha256sum "$gtk" "$compose" "$library/Playlists/Everything.m3u8"
 	file "$gtk" "$compose"
 	du -sb "$gtk" "$(dirname "$(dirname "$compose")")"

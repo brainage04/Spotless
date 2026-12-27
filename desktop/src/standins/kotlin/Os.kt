@@ -6,6 +6,7 @@ import java.nio.file.Path
 import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
 import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
+import java.nio.file.StandardWatchEventKinds.OVERFLOW
 import java.nio.file.WatchKey
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -46,8 +47,11 @@ abstract class FileObserver(private val directory: File, mask: Int) {
             thread(isDaemon = true, name = "file-observer") {
                 while (true) {
                     val key = watcher.take()
-                    for (event in key.pollEvents()) observers[key]?.onEvent(0, (event.context() as? Path)?.toString())
-                    key.reset()
+                    for (event in key.pollEvents()) {
+                        val changed = if (event.kind() == OVERFLOW) "." else (event.context() as Path).toString()
+                        observers[key]?.onEvent(0, changed)
+                    }
+                    if (!key.reset()) observers.remove(key)?.onEvent(0, ".")
                 }
             }
         }
