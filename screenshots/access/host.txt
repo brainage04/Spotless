@@ -1,0 +1,66 @@
+2026-12-28T00:45:43+10:00
+thomas-server2
+ 00:45:43  up 5 days 15:21,  0 users,  load average: 18.80, 12.64, 8.48
+8
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           39 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  8
+On-line CPU(s) list:                     0-7
+Vendor ID:                               GenuineIntel
+Model name:                              12th Gen Intel(R) Core(TM) i3-12100F
+CPU family:                              6
+Model:                                   151
+Thread(s) per core:                      2
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                5
+Microcode version:                       0x3e
+CPU(s) scaling MHz:                      95%
+CPU max MHz:                             4300.0000
+CPU min MHz:                             800.0000
+BogoMIPS:                                6604.80
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+Virtualization:                          VT-x
+L1d cache:                               192 KiB (4 instances)
+L1i cache:                               128 KiB (4 instances)
+L2 cache:                                5 MiB (4 instances)
+L3 cache:                                12 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-7
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspace
+cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+d724a81841838f0b723ee375fdbbfc5e5f52374d
+Picked up JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60.0
+openjdk version "25.0.4.1" 2026-08-18
+OpenJDK Runtime Environment (nix) (build 25.0.4.1+1)
+OpenJDK 64-Bit Server VM (nix) (build 25.0.4.1+1, mixed mode, sharing)
+distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.4-bin.zip
+41eee19b99b7ea0254ef18e6b686e01747ca259ebb65469f27cf923f455d4caf  /home/thomas/.cache/spotless-fair/target/release/spotless
+bed080c2317bfd714a2370290ea3b0a636494db94a26e91cc1370a6dcfaa9822  /home/thomas/checkouts/nh-spotless-fair-7de8bf69/desktop/build/compose/binaries/main-release/app/spotless-compose/bin/spotless-compose
+eb69d5ccae4dce66c65a09c3e9ea32e88499e52943c1d7b4adce297da65decb1  /tmp/spotless-fair.IC7Sbw/library/Playlists/Everything.m3u8
+/home/thomas/.cache/spotless-fair/target/release/spotless:                                                                              ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/m07h00fl6538s4gavrp66a20ka4hg7fy-glibc-2.42-67/lib/ld-linux-x86-64.so.2, for GNU/Linux 3.10.0, stripped
+/home/thomas/checkouts/nh-spotless-fair-7de8bf69/desktop/build/compose/binaries/main-release/app/spotless-compose/bin/spotless-compose: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/m07h00fl6538s4gavrp66a20ka4hg7fy-glibc-2.42-67/lib/ld-linux-x86-64.so.2, BuildID[sha1]=4a752640b01741176ab6315e72c86465a7225b59, for GNU/Linux 3.10.0, stripped
+9830600	/home/thomas/.cache/spotless-fair/target/release/spotless
+217383652	/home/thomas/checkouts/nh-spotless-fair-7de8bf69/desktop/build/compose/binaries/main-release/app/spotless-compose
+4244054
+77455187

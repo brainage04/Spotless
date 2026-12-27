@@ -1,0 +1,6 @@
+
+(spotless:1181548): Gdk-WARNING **: 00:03:22.185: vkQueuePresentKHR(): A swapchain no longer matches the surface properties exactly, but can still be used to present to the surface successfully. (VK_SUBOPTIMAL_KHR) (1000001003)
+
+(spotless:1181548): Gdk-WARNING **: 00:03:22.236: vkQueuePresentKHR(): A swapchain no longer matches the surface properties exactly, but can still be used to present to the surface successfully. (VK_SUBOPTIMAL_KHR) (1000001003)
+
+(spotless:1181548): Gdk-WARNING **: 00:03:22.244: vkAcquireNextImageKHR(): A swapchain no longer matches the surface properties exactly, but can still be used to present to the surface successfully. (VK_SUBOPTIMAL_KHR) (1000001003)

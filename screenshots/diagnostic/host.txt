@@ -1,0 +1,60 @@
+2026-12-27T22:50:12+10:00
+thomas-server2
+ 22:50:12  up 5 days 13:26,  0 users,  load average: 27.40, 22.06, 19.49
+8
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           39 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  8
+On-line CPU(s) list:                     0-7
+Vendor ID:                               GenuineIntel
+Model name:                              12th Gen Intel(R) Core(TM) i3-12100F
+CPU family:                              6
+Model:                                   151
+Thread(s) per core:                      2
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                5
+Microcode version:                       0x3e
+CPU(s) scaling MHz:                      95%
+CPU max MHz:                             4300.0000
+CPU min MHz:                             800.0000
+BogoMIPS:                                6604.80
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+Virtualization:                          VT-x
+L1d cache:                               192 KiB (4 instances)
+L1i cache:                               128 KiB (4 instances)
+L2 cache:                                5 MiB (4 instances)
+L3 cache:                                12 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-7
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Mitigation; IBPB before exit to userspace
+cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+73d4d9f9647494069322c34601f2d9a803a652884f7e0e1f7bd697005e186fc5  /home/thomas/.cache/spotless-fair/target/release/spotless
+71aa248886e588a1c9b3d1265bf809b3796cbe4a1d70d1600d53c8ed50a5b96f  /home/thomas/checkouts/nh-spotless-fair-fa207b34/desktop/build/compose/binaries/main-release/app/spotless-compose/bin/spotless-compose
+ad77e3f07e44f4b6b71f2402c25f96c95f4b9aa8ed178dfcb276a617318ab0d8  /tmp/spotless-fair.yjPu19/library/Playlists/Everything.m3u8
+/home/thomas/.cache/spotless-fair/target/release/spotless:                                                                              ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/m07h00fl6538s4gavrp66a20ka4hg7fy-glibc-2.42-67/lib/ld-linux-x86-64.so.2, for GNU/Linux 3.10.0, stripped
+/home/thomas/checkouts/nh-spotless-fair-fa207b34/desktop/build/compose/binaries/main-release/app/spotless-compose/bin/spotless-compose: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /nix/store/m07h00fl6538s4gavrp66a20ka4hg7fy-glibc-2.42-67/lib/ld-linux-x86-64.so.2, BuildID[sha1]=4a752640b01741176ab6315e72c86465a7225b59, for GNU/Linux 3.10.0, with debug_info, not stripped
+9830600	/home/thomas/.cache/spotless-fair/target/release/spotless
+217540193	/home/thomas/checkouts/nh-spotless-fair-fa207b34/desktop/build/compose/binaries/main-release/app/spotless-compose
+4244008
+77485777

@@ -1,0 +1,5 @@
+[11.351s][info   ][aot] Full module graph = disabled
+[1.327s][info][aot] Full module graph = enabled
+AOTCache creation is complete: /home/thomas/checkouts/nh-spotless-fair-c6123d12/desktop/build/compose/binaries/main-release/app/spotless-compose/lib/app/app.aot 55816192 bytes
+BUILD SUCCESSFUL in 2m 7s
+Error: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Method "GetItems" with signature "" on interface "org.a11y.atspi.Cache" doesn't exist

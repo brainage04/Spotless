@@ -1,0 +1,9 @@
+spotless: no tray icon: failed to register to the StatusNotifierWatcher: org.freedesktop.DBus.Error.ServiceUnknown: The name org.kde.StatusNotifierWatcher was not provided by any .service files
+
+(spotless-compose:1180097): dbind-WARNING **: 00:02:07.017: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+recompositions idle 2
+recompositions after-idle 2
+recompositions play_30_s 16
+recompositions scroll 46
+recompositions scroll_again 375
+recompositions end 733

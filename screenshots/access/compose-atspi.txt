@@ -1,0 +1,16 @@
+search ([(':1.20', objectpath '/org/a11y/atspi/accessible/root')],)
+
+name (<'spotless-compose'>,)
+
+role ('application',)
+
+children (@a(so) [],)
+
+tab ([(':1.20', objectpath '/org/a11y/atspi/accessible/root')],)
+
+name (<'spotless-compose'>,)
+
+role ('application',)
+
+children (@a(so) [],)
+

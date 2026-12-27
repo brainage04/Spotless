@@ -1,0 +1,92 @@
+{
+ "gtk": {
+  "start": {
+   "total": 0.92,
+   "spotless": 0.79,
+   "covers-0": 0.06,
+   "covers-1": 0.06,
+   "notify-rs inoti": 0.01,
+   "pool-spawner": 0.0,
+   "gmain": 0.0,
+   "gdbus": 0.0
+  },
+  "idle_10_s": {
+   "total": 0.02,
+   "spotless": 0.02
+  },
+  "play_30_s": {
+   "total": 1.05,
+   "core": 0.42,
+   "[vkps] Update": 0.22,
+   "spotless": 0.2,
+   "data-loop.0": 0.11,
+   "demux": 0.08,
+   "state-save": 0.02
+  },
+  "scroll": {
+   "total": 5.32,
+   "spotless": 3.59,
+   "covers-0": 0.76,
+   "covers-1": 0.72,
+   "core": 0.13,
+   "[vkps] Update": 0.06,
+   "demux": 0.03,
+   "data-loop.0": 0.03
+  },
+  "scroll_again": {
+   "total": 8.56,
+   "spotless": 4.11,
+   "covers-0": 2.12,
+   "covers-1": 2.01,
+   "core": 0.16,
+   "[vkps] Update": 0.07,
+   "data-loop.0": 0.04,
+   "demux": 0.03
+  }
+ },
+ "compose": {
+  "start": {
+   "total": 2.06,
+   "C2 CompilerThre": 0.68,
+   "AWT-EventQueue-": 0.4,
+   "C1 CompilerThre": 0.38,
+   "DefaultDispatch": 0.33,
+   "spotless-compos": 0.25,
+   "spotless-player": 0.01,
+   "control": 0.01
+  },
+  "idle_10_s": {
+   "total": 0
+  },
+  "play_30_s": {
+   "total": 1.2,
+   "core": 0.39,
+   "AWT-EventQueue-": 0.28,
+   "C1 CompilerThre": 0.18,
+   "data-loop.0": 0.11,
+   "demux": 0.09,
+   "skiko-dispatche": 0.04,
+   "VM Thread": 0.03
+  },
+  "scroll": {
+   "total": 14.84,
+   "AWT-EventQueue-": 4.85,
+   "DefaultDispatch": 4.48,
+   "C2 CompilerThre": 2.63,
+   "C1 CompilerThre": 1.96,
+   "skiko-dispatche": 0.34,
+   "kotlinx.corouti": 0.21,
+   "AWT-XAWT": 0.11
+  },
+  "scroll_again": {
+   "total": 11.51,
+   "DefaultDispatch": 4.13,
+   "AWT-EventQueue-": 3.73,
+   "C2 CompilerThre": 2.61,
+   "skiko-dispatche": 0.3,
+   "C1 CompilerThre": 0.25,
+   "kotlinx.corouti": 0.19,
+   "core": 0.11
+  }
+ }
+}
