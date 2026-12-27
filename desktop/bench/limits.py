@@ -20,7 +20,12 @@ def threads(pid):
     """Processor seconds by thread name."""
     used = collections.Counter()
     for task in os.listdir(f"/proc/{pid}/task"):
-        head, rest = open(f"/proc/{pid}/task/{task}/stat").read().rsplit(")", 1)
+        try:
+            with open(f"/proc/{pid}/task/{task}/stat") as stat:
+                head, rest = stat.read().rsplit(")", 1)
+        except FileNotFoundError:
+            # A worker can exit between listing the threads and reading its counters.
+            continue
         fields = rest.split()
         used[head.split("(", 1)[1]] += (int(fields[11]) + int(fields[12])) / TICK
     return used
@@ -56,6 +61,11 @@ def inspect_desktop(session, apps, out):
     children()
     for app in apps:
         start(app, watcher, f"{out}/{app.name}-access.log")
+        app.action("navigate", f"playlist:{PLAYLIST}")
+        time.sleep(3)
+        app.action("play-route", f"playlist:{PLAYLIST}")
+        time.sleep(3)
+        app.action("play-pause")
         app.action("toggle-queue")
         time.sleep(1)
         session.screenshot(f"{out}/{app.name}-queue.png")
@@ -94,6 +104,7 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("gtk", "compose", "compose-libraries", "library", "out"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--access-only", action="store_true")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     session = Session(f"{args.out}/session")
@@ -104,6 +115,9 @@ def main():
     watcher.start()
     result = {}
     try:
+        if args.access_only:
+            inspect_desktop(session, apps, args.out)
+            return
         for app in apps:
             for i in range(2):  # the first start fills the app's caches
                 start(app, watcher, f"{args.out}/{app.name}.log")
