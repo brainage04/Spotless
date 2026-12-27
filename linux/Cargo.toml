@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/spotless-core", "crates/spotless", "crates/spotless-worker"]
+members = ["crates/spotless-core", "crates/spotless", "crates/spotless-worker", "crates/spotless-embed"]
 # cargo-fuzz targets: their own workspace, built with nightly (fuzz/README.md).
 exclude = ["fuzz"]
 

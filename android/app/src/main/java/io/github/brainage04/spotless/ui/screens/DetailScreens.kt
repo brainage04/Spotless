@@ -281,7 +281,7 @@ fun PlaylistScreen(name: String, contentPadding: PaddingValues, background: Coro
  * The library tracks of a playlist's [contents], looked up once per change of the playlist or the library: an ordinal per entry, so 250,000
  * entries cost two int arrays; a row makes its track when shown.
  */
-private class ResolvedEntries(
+internal class ResolvedEntries(
     val contents: PlaylistContents,
     private val index: LibraryIndex,
     /** Per entry, its track's ordinal in [index], or -1 when it is unavailable. */

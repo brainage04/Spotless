@@ -1,0 +1,25 @@
+[package]
+name = "spotless-embed"
+description = "Spotless's desktop player, media keys and tag reader as a C library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+# The modules it shares with the desktop app are tested there.
+test = false
+
+[dependencies]
+spotless-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+fastrand.workspace = true
+glib = "0.22"
+gio = "0.22"
+async-channel = "2"
+libc = "0.2"
+mpris-server = "0.10"
+toml = "1"
+ksni = { version = "0.3", default-features = false, features = ["async-io"] }

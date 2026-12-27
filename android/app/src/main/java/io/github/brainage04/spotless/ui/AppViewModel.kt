@@ -1,7 +1,6 @@
 package io.github.brainage04.spotless.ui
 
 import android.app.Application
-import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -78,16 +77,16 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
     val covers = app.covers
     val player = PlayerConnection(application, app.playbackState)
 
-    private val restored = state.get<Bundle>(KEY_SAVED)
-    private val saved = restored?.getString(KEY_SCREENS)?.let { Json.decodeFromString(SavedScreens.serializer(), it) }
-    private val savedDialog =
-        restored?.getByteArray(KEY_DIALOG)?.let { Json.decodeFromString(DialogRequest.serializer(), it.decodeToString()) }
+    private val restored = state.restoredScreens()
+    private val saved = restored?.first?.let { Json.decodeFromString(SavedScreens.serializer(), it) }
+    private val savedDialog = restored?.second?.let { Json.decodeFromString(DialogRequest.serializer(), it.decodeToString()) }
 
     var tab by mutableStateOf(saved?.tab ?: Tab.Home)
         private set
 
     private val stacks: Map<Tab, SnapshotStateList<Screen>> =
         Tab.entries.associateWith { (saved?.stacks?.get(it) ?: listOf(Screen.Root)).toMutableStateList() }
+    var playerBesidePage = false
     var playerExpanded by mutableStateOf(false)
     var queueOpen by mutableStateOf(false)
     var dialog by mutableStateOf(savedDialog)
@@ -98,12 +97,9 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
         private set
 
     init {
-        state.setSavedStateProvider(KEY_SAVED) {
+        state.saveScreens {
             val screens = SavedScreens(tab, stacks.mapValues { it.value.toList() })
-            Bundle().apply {
-                putString(KEY_SCREENS, Json.encodeToString(SavedScreens.serializer(), screens))
-                putByteArray(KEY_DIALOG, dialog?.toSaved())
-            }
+            Json.encodeToString(SavedScreens.serializer(), screens) to dialog?.toSaved()
         }
     }
 
@@ -127,16 +123,18 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
     }
 
     fun push(screen: Screen) {
-        playerExpanded = false
-        queueOpen = false
+        if (!playerBesidePage) {
+            playerExpanded = false
+            queueOpen = false
+        }
         val stack = stacks.getValue(tab)
         if (stack.last() != screen) stack.add(screen)
     }
 
     fun back(): Boolean {
         when {
-            queueOpen -> queueOpen = false
-            playerExpanded -> playerExpanded = false
+            queueOpen && !playerBesidePage -> queueOpen = false
+            playerExpanded && !playerBesidePage -> playerExpanded = false
             stacks.getValue(tab).size > 1 -> stacks.getValue(tab).removeAt(stacks.getValue(tab).lastIndex)
             tab != Tab.Home -> tab = Tab.Home
             else -> return false
@@ -192,8 +190,5 @@ class AppViewModel(application: Application, state: SavedStateHandle) : AndroidV
 
     companion object {
         private const val KEY_CONTEXT = "playingFrom"
-        private const val KEY_SAVED = "saved"
-        private const val KEY_SCREENS = "screens"
-        private const val KEY_DIALOG = "dialog"
     }
 }
