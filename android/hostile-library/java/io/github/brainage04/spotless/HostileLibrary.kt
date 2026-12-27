@@ -48,8 +48,6 @@ class HostileLibrary(private val root: File, private val scale: Scale) {
         }
 
     fun generate() {
-        root.deleteRecursively()
-        root.mkdirs()
         audio()
         huge()
         deep()
