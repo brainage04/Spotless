@@ -4,7 +4,7 @@
 
 ## Results
 
-[Raw samples](raw/results.json) and [machine, toolchain and package sizes](raw/host.txt). Each cell gives the median and range of five runs. The third column of numbers isolates the JPEG cache in the same Compose build.
+[Raw samples](raw/results.json) and [machine, toolchain and package sizes](raw/host.log). Each cell gives the median and range of five runs. The third column of numbers isolates the JPEG cache in the same Compose build.
 
 | Startup, seconds | GTK | Compose direct | Compose JPEG |
 | --- | ---: | ---: | ---: |
