@@ -206,7 +206,6 @@ exec env | grep -E '^(WAYLAND_DISPLAY|DISPLAY|SWAYSOCK)=' > {env_file}
         self.wayland, self.display, self.swaysock = session["WAYLAND_DISPLAY"], session["DISPLAY"], session["SWAYSOCK"]
         os.remove(env_file)
         self.pointer = VirtualPointer(self.wayland)
-        self.pointer.move_to(WIDTH // 2, 2)
         name = f"spotless_bench_{os.getpid()}"
         self.sink = subprocess.run(["pactl", "load-module", "module-null-sink", f"sink_name={name}"], capture_output=True, text=True, check=True).stdout.strip()
         self.sink_name = name

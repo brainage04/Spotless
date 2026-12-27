@@ -193,6 +193,7 @@ def start(app, watcher, log_path, wait_for=None):
     """Seconds from launch to the window, the first content and the last change of the picture."""
     if wait_for and os.path.exists(wait_for):
         os.remove(wait_for)
+    app.session.pointer.move_to(WIDTH // 2, 2)
     began = time.monotonic()
     app.launch(log_path)
     first = scanned = picture = changed = None

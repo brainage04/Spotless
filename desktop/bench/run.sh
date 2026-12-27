@@ -59,6 +59,6 @@ apps=(--gtk "$gtk" --compose "$compose" --compose-libraries "$libraries" --libra
 	for item in "$gtk" "$(dirname "$(dirname "$compose")")"; do
 		tar -C "$(dirname "$item")" -cf - "$(basename "$item")" | gzip -n | wc -c
 	done
-} | tee "$out/host.txt"
+} | tee "$out/host.log"
 python3 "$root/desktop/bench/bench.py" "${apps[@]}" --out "$scratch/rounds" "$@"
 python3 "$root/desktop/bench/limits.py" "${apps[@]}" --out "$scratch/profile"

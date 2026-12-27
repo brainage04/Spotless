@@ -23,7 +23,7 @@ def threads(pid):
         try:
             with open(f"/proc/{pid}/task/{task}/stat") as stat:
                 head, rest = stat.read().rsplit(")", 1)
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             # A worker can exit between listing the threads and reading its counters.
             continue
         fields = rest.split()
