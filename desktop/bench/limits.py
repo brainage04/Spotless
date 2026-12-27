@@ -66,8 +66,7 @@ def inspect_desktop(session, apps, out):
         app.action("navigate", "settings")
         time.sleep(1)
         session.screenshot(f"{out}/{app.name}-settings.png")
-        key("-M", "ctrl", "-k", "f", "-m", "ctrl")
-        key("Night")
+        key("-s", "500", "-M", "ctrl", "-k", "f", "-m", "ctrl", "-s", "1000", "-d", "100", "night")
         session.screenshot(f"{out}/{app.name}-search.png")
         with open(f"{out}/{app.name}-atspi.txt", "w") as f:
             for step in ("search", "tab"):
@@ -76,7 +75,17 @@ def inspect_desktop(session, apps, out):
                 registered = children()
                 print(step, registered, file=f)
                 for service in re.findall(r"'(:[0-9.]+)'", registered):
-                    print(call(bus, service, "/org/a11y/atspi/cache", "org.a11y.atspi.Cache.GetItems"), file=f)
+                    accessible = "org.a11y.atspi.Accessible"
+                    print("name", call(bus, service, root, "org.freedesktop.DBus.Properties.Get", accessible, "Name"), file=f)
+                    print("role", call(bus, service, root, f"{accessible}.GetRoleName"), file=f)
+                    windows = call(bus, service, root, f"{accessible}.GetChildren")
+                    print("children", windows, file=f)
+                    for window in re.findall(r"'(/[^']+)'", windows):
+                        print("window", call(bus, service, window, f"{accessible}.GetRoleName"),
+                              call(bus, service, window, "org.freedesktop.DBus.Properties.Get", accessible, "Name"),
+                              call(bus, service, window, f"{accessible}.GetChildren"), file=f)
+                    if isinstance(app, Gtk):
+                        print(call(bus, service, "/org/a11y/atspi/cache", "org.a11y.atspi.Cache.GetItems"), file=f)
         if not app.quit()["ended"]:
             raise RuntimeError(f"{app.name} did not quit")
 

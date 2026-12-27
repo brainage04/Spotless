@@ -18,7 +18,7 @@ if [ "$owner" != 0 ] && [ "$owner" != "$(id -u)" ]; then
 fi
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 pactl info | grep 'Server Name:.*PipeWire'
-export CARGO_PROFILE_RELEASE_STRIP=symbols SKIKO_RENDER_API=OPENGL
+export CARGO_PROFILE_RELEASE_STRIP=symbols SKIKO_RENDER_API=OPENGL LC_NUMERIC=C
 export CARGO_TARGET_DIR="$HOME/.cache/spotless-fair/target"
 "$root/desktop/build.sh"
 gtk=$CARGO_TARGET_DIR/release/spotless

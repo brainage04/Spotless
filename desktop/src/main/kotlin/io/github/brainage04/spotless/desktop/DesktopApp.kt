@@ -125,6 +125,5 @@ private fun Settings(viewModel: AppViewModel) {
     }
 }
 
-/** Dark like the GTK app: Compose cannot read the desktop's dark setting on Linux. */
 @Composable
 fun DesktopTheme(content: @Composable () -> Unit) = AppTheme(darkTheme = true, content = content)

@@ -38,6 +38,8 @@ def main():
         inside("spectacle", "--background", "--nonotify", "--new-instance", "--fullscreen", "--output", f"{args.out}/{name}.png")
 
     facts = {}
+    sink_name = f"spotless_plasma_{os.getpid()}"
+    sink = subprocess.check_output(["pactl", "load-module", "module-null-sink", f"sink_name={sink_name}"], text=True).strip()
     try:
         deadline = time.monotonic() + WAIT
         while "SANDBOX_READY" not in open(log).read():
@@ -45,8 +47,8 @@ def main():
                 raise RuntimeError(f"Plasma did not start, see {log}")
             time.sleep(1)
         time.sleep(10)
-        # The machine's own sound server: its only output is a silent one.
-        sound = [f"PULSE_SERVER=unix:/run/user/{os.getuid()}/pulse/native", f"PIPEWIRE_REMOTE=/run/user/{os.getuid()}/pipewire-0"]
+        sound = [f"PULSE_SERVER=unix:/run/user/{os.getuid()}/pulse/native", f"PIPEWIRE_REMOTE=/run/user/{os.getuid()}/pipewire-0",
+                 f"PULSE_SINK={sink_name}", f"PIPEWIRE_NODE={sink_name}", "LC_NUMERIC=C"]
         pipe = f"{args.out}/control"
         os.mkfifo(pipe)
         commands = os.fdopen(os.open(pipe, os.O_RDWR), "w")
@@ -90,6 +92,8 @@ def main():
         if os.path.exists(f"{root}/applications.log"):
             facts["log"] = open(f"{root}/applications.log").read()[-3000:]
         os.killpg(desktop.pid, signal.SIGTERM)
+        desktop.wait(timeout=WAIT)
+        subprocess.run(["pactl", "unload-module", sink], check=True)
         with open(f"{args.out}/plasma.json", "w") as f:
             json.dump(facts, f, indent=1)
     print(json.dumps(facts, indent=1))

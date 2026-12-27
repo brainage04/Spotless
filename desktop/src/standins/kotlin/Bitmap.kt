@@ -81,7 +81,12 @@ object BitmapFactory {
                     return null
                 }
                 val whole = Bitmap(it.readPixels())
-                Bitmap.createScaledBitmap(whole, whole.width / options.inSampleSize, whole.height / options.inSampleSize, true)
+                Bitmap.createScaledBitmap(
+                    whole,
+                    (whole.width / options.inSampleSize).coerceAtLeast(1),
+                    (whole.height / options.inSampleSize).coerceAtLeast(1),
+                    true,
+                )
             }
         }
 }

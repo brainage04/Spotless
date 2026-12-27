@@ -338,6 +338,8 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--rounds", type=int, default=7)
     args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("--rounds must be positive")
     out = os.path.abspath(args.out)
     os.makedirs(f"{out}/pictures")
     results = {kind: {"gtk": [], "compose": [], "compose_jpeg": []} for kind in ("first_launch", "run", "frames")}
@@ -348,6 +350,7 @@ def main():
         session.start()
         watcher = WindowWatcher(session.swaysock)
         watcher.start()
+        apps = []
         try:
             for i in range(args.rounds):
                 folder = f"{out}/{kind}-{i}"
