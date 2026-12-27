@@ -96,9 +96,11 @@ class HostileLibraryTest {
     /** Generates the library, then waits until the kernel has written it out, so its writes do not land in the next test's measurements. */
     @Test
     fun generateLibrary() {
-        root.deleteRecursively()
-        root.mkdirs()
-        val generated = timed("generate") { HostileLibrary(root, scale).generate() }
+        val generated =
+            timed("generate") {
+                check(root.deleteRecursively() && root.mkdirs()) { "Cannot reset $root" }
+                HostileLibrary(root, scale).generate()
+            }
         report("generated $scale in $generated ms")
         val flushed = timed("writeback") { waitForWriteback() }
         report("written to disk in $flushed ms")

@@ -18,10 +18,16 @@ class BenchmarkLibraryTest {
         val song = File(root, "mine.mp3").apply { writeText("mine") }
         ensureBenchmarkLibrary(root, small = true) { track.writeText("replaced") }
         assertEquals("generated", track.readText())
-        try {
-            assertThrows(IllegalStateException::class.java) { ensureBenchmarkLibrary(root, small = false) { track.writeText("full") } }
-        } finally {
-            assertEquals("mine", song.readText())
-        }
+        assertThrows(IllegalStateException::class.java) { ensureBenchmarkLibrary(root, small = false) { track.writeText("full") } }
+        assertEquals("mine", song.readText())
+        assertEquals("generated", track.readText())
+    }
+
+    @Test
+    fun anExistingIgnoreFileIsNotDisposable() {
+        val root = folder.newFolder()
+        val ignore = File(root, ".stignore").apply { writeText("personal rules") }
+        assertThrows(IllegalStateException::class.java) { ensureBenchmarkLibrary(root, small = true) { ignore.writeText("hostile") } }
+        assertEquals("personal rules", ignore.readText())
     }
 }
