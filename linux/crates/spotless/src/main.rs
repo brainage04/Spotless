@@ -35,6 +35,12 @@ Options:
   --version           print the version and exit
   -h, --help          print this help and exit";
 
+fn after_gtk_init() {
+    // SAFETY: restore libmpv's numeric locale after GTK init, before starting the store and player.
+    unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
+    app::load_style();
+}
+
 fn main() -> glib::ExitCode {
     // Cap glibc to 2 arenas so GLib, mpv, and helper threads do not bloat RSS.
     // SAFETY: called before any other thread exists.
@@ -72,11 +78,7 @@ fn main() -> glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
     let instance: Rc<RefCell<Option<Rc<App>>>> = Rc::new(RefCell::new(None));
 
-    application.connect_startup(|_| {
-        // SAFETY: restore libmpv's numeric locale after GTK init, before starting the store and player.
-        unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
-        app::load_style();
-    });
+    application.connect_startup(|_| after_gtk_init());
 
     let inst = instance.clone();
     application.connect_activate(move |gtk_app| {

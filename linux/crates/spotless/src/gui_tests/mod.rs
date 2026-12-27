@@ -48,7 +48,7 @@ static JOBS: LazyLock<Mutex<mpsc::Sender<Job>>> = LazyLock::new(|| {
             gtk::init().expect("GTK needs a display (see scripts/gui-checks.sh)");
             adw::init().expect("libadwaita");
             gio::resources_register_include!("spotless.gresource").expect("register resources");
-            crate::app::load_style();
+            crate::after_gtk_init();
             for job in rx {
                 job();
             }
@@ -128,6 +128,9 @@ fn open(library: &Path) -> Rc<App> {
         setup_done: true,
     };
     let app = App::new(&gtk_app, config);
+    if let Some(error) = &app.player.init_error {
+        panic!("GUI test needs working playback: {error}");
+    }
     app.present();
     app
 }
