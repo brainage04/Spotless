@@ -175,6 +175,13 @@ class Compose(App):
         self.commands.flush()
 
 
+class ComposeJpeg(Compose):
+    name = "compose_jpeg"
+
+    def variables(self):
+        return {**super().variables(), "SPOTLESS_BENCH_JPEG": "1"}
+
+
 # ---- measurements ---------------------------------------------------------
 
 def shows_something(picture):
@@ -332,7 +339,7 @@ def main():
     args = parser.parse_args()
     out = os.path.abspath(args.out)
     os.makedirs(f"{out}/pictures")
-    results = {kind: {"gtk": [], "compose": []} for kind in ("first_launch", "run", "frames")}
+    results = {kind: {"gtk": [], "compose": [], "compose_jpeg": []} for kind in ("first_launch", "run", "frames")}
     results["nproc"] = len(os.sched_getaffinity(0))
 
     def in_session(log_frames, kind, measure):
@@ -346,9 +353,11 @@ def main():
                 os.makedirs(folder)
                 home = f"{out}/homes-{i}"
                 apps = [Gtk(session, f"{home}/gtk", args.gtk, args.library),
-                        Compose(session, f"{home}/compose", args.compose, args.library, args.compose_libraries)]
-                # Whoever goes first changes every round.
-                for app in apps if i % 2 == 0 else apps[::-1]:
+                        Compose(session, f"{home}/compose", args.compose, args.library, args.compose_libraries),
+                        ComposeJpeg(session, f"{home}/jpeg", args.compose, args.library, args.compose_libraries)]
+                order = apps if i % 2 == 0 else apps[::-1]
+                offset = (i // 2) % len(order)
+                for app in order[offset:] + order[:offset]:
                     sample = measure(app, session, watcher, folder, i)
                     if not sample["ended"]:
                         raise RuntimeError(f"{app.name} hung on exit")

@@ -127,8 +127,6 @@ fun NowPlayingScreen() {
     val library = LocalLibrary.current
     val item = ui.current
     val track = currentTrack()
-    val position by viewModel.player.position.collectAsState()
-    var dragging by remember { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     val seed = item?.mediaMetadata?.albumTitle?.toString().orEmpty()
     val hue = ((seed.hashCode() and 0x7fffffff) % 360).toFloat()
@@ -183,32 +181,7 @@ fun NowPlayingScreen() {
             if (track != null) LikeButton(track.path in library.liked, { viewModel.toggleLike(track) }, size = 28.dp)
         }
         Spacer(Modifier.height(12.dp))
-        val duration = ui.durationMs.coerceAtLeast(1)
-        Slider(
-            value = dragging ?: (position.toFloat() / duration).coerceIn(0f, 1f),
-            onValueChange = { dragging = it },
-            onValueChangeFinished = {
-                dragging?.let { viewModel.player.seekTo((it * duration).toLong()) }
-                dragging = null
-            },
-            thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
-            track = { state ->
-                val fraction = (state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
-                    Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(28.dp),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(
-                formatDuration(dragging?.let { (it * duration).toLong() } ?: position),
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(formatDuration(ui.durationMs), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-        }
+        SeekBar()
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { viewModel.player.toggleShuffle() }) {
@@ -242,6 +215,41 @@ fun NowPlayingScreen() {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.End) {
             IconButton(onClick = { viewModel.queueOpen = true }) { Icon(AppIcons.Queue, "Queue") }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SeekBar() {
+    val viewModel = LocalAppViewModel.current
+    val ui = LocalPlayerUi.current
+    val position by viewModel.player.position.collectAsState()
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val duration = ui.durationMs.coerceAtLeast(1)
+    Slider(
+        value = dragging ?: (position.toFloat() / duration).coerceIn(0f, 1f),
+        onValueChange = { dragging = it },
+        onValueChangeFinished = {
+            dragging?.let { viewModel.player.seekTo((it * duration).toLong()) }
+            dragging = null
+        },
+        thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
+        track = { state ->
+            val fraction = (state.value - state.valueRange.start) / (state.valueRange.endInclusive - state.valueRange.start)
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f))) {
+                Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+            }
+        },
+        modifier = Modifier.fillMaxWidth().height(28.dp),
+    )
+    Row(Modifier.fillMaxWidth()) {
+        Text(
+            formatDuration(dragging?.let { (it * duration).toLong() } ?: position),
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(formatDuration(ui.durationMs), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
     }
 }
 

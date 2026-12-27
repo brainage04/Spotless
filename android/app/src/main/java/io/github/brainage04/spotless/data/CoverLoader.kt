@@ -16,7 +16,7 @@ import java.util.Collections
 import java.util.Locale
 import kotlin.math.max
 
-class CoverLoader(private val directory: File) {
+class CoverLoader(private val directory: File, private val keepJpeg: Boolean = true) {
     private val memory =
         object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
             override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
@@ -31,8 +31,14 @@ class CoverLoader(private val directory: File) {
         memory.get(memoryKey)?.let {
             return it
         }
-        val file = diskFile(root, track) ?: return null
-        val bitmap = decodeSampled(file, sizePx) ?: return null
+        val bitmap =
+            if (keepJpeg) {
+                val file = diskFile(root, track) ?: return null
+                decodeSampled(file, sizePx) ?: return null
+            } else {
+                val bytes = extract(File(root, track.path)) ?: return null
+                square(bytes, sizePx) ?: return null
+            }
         memory.put(memoryKey, bitmap)
         return bitmap
     }
@@ -89,7 +95,7 @@ class CoverLoader(private val directory: File) {
         return null
     }
 
-    private fun scaleToJpeg(bytes: ByteArray): ByteArray? {
+    private fun square(bytes: ByteArray, size: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -98,7 +104,11 @@ class CoverLoader(private val directory: File) {
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         val side = minOf(decoded.width, decoded.height)
         val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
-        val target = if (side > DISK_SIZE) Bitmap.createScaledBitmap(square, DISK_SIZE, DISK_SIZE, true) else square
+        return if (side > size) Bitmap.createScaledBitmap(square, size, size, true) else square
+    }
+
+    private fun scaleToJpeg(bytes: ByteArray): ByteArray? {
+        val target = square(bytes, DISK_SIZE) ?: return null
         return ByteArrayOutputStream().use { output ->
             target.compress(Bitmap.CompressFormat.JPEG, 88, output)
             output.toByteArray()

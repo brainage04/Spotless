@@ -13,7 +13,7 @@ import java.io.File
 class SpotlessApp(root: File, stateDir: File, cacheDir: File) : Application() {
     val settings = AppSettings(root)
     val repository = LibraryRepository(settings, LibraryScanner(stateDir), File(stateDir, "playlist-base"))
-    val covers = CoverLoader(File(cacheDir, "covers"))
+    val covers = CoverLoader(File(cacheDir, "covers"), keepJpeg = System.getenv("SPOTLESS_BENCH_JPEG") == "1")
     val playbackState = PlaybackState()
 
     @Volatile var raiseWindow: () -> Unit = {}

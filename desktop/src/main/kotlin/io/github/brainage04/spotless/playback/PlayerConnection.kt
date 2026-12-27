@@ -58,7 +58,9 @@ class PlayerConnection(application: Application, @Suppress("UNUSED_PARAMETER") s
     }
 
     init {
-        SpotlessCore.start(app.settings.libraryRoot.path, ::onEvent) { _position.value = it }
+        SpotlessCore.start(app.settings.libraryRoot.path, ::onEvent) { ms ->
+            if (_position.value / 1000 != ms / 1000) _position.value = ms
+        }
     }
 
     private fun onEvent(event: CoreEvent) {
