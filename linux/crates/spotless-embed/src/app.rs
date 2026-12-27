@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +11,8 @@ use std::sync::Arc;
 use async_channel::{Receiver, Sender};
 use gio::prelude::*;
 use serde::Serialize;
-use spotless_core::library::{make_track, read_tags};
+use spotless_core::fsx::Dir;
+use spotless_core::library::{make_track, read_tags_from};
 use spotless_core::{Library, Track};
 
 use crate::player::{Change, Changes, Player, Repeat};
@@ -114,9 +116,23 @@ impl App {
     fn read_current(&self) -> Vec<Track> {
         self.player
             .current_path()
-            .map(|rel| {
-                let tags = read_tags(&self.store.root.borrow().join(&rel));
-                make_track(&rel, tags, None, (0, 0), 0)
+            .and_then(|rel| {
+                let dir = Dir::open(&self.store.root.borrow()).ok()?;
+                let mut file = dir.open_file(&rel).ok()?;
+                let meta = file.metadata().ok()?;
+                let tags = read_tags_from(&mut file);
+                let cover = if tags.has_picture {
+                    None
+                } else {
+                    crate::covers::folder_cover(&dir, &rel)
+                };
+                Some(make_track(
+                    &rel,
+                    tags,
+                    cover.as_deref(),
+                    (meta.mtime(), meta.mtime_nsec() as u32),
+                    meta.len(),
+                ))
             })
             .into_iter()
             .collect()

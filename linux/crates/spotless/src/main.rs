@@ -72,7 +72,11 @@ fn main() -> glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
     let instance: Rc<RefCell<Option<Rc<App>>>> = Rc::new(RefCell::new(None));
 
-    application.connect_startup(|_| app::load_style());
+    application.connect_startup(|_| {
+        // SAFETY: restore libmpv's numeric locale after GTK init, before starting the store and player.
+        unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
+        app::load_style();
+    });
 
     let inst = instance.clone();
     application.connect_activate(move |gtk_app| {

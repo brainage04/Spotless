@@ -82,6 +82,7 @@ enum Command {
 struct Running {
     commands: async_channel::Sender<Command>,
     thread: JoinHandle<()>,
+    root: PathBuf,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -111,13 +112,18 @@ pub unsafe extern "C" fn spotless_start(
     let root = PathBuf::from(unsafe { text(root) });
     let (commands, inbox) = async_channel::unbounded();
     let own = commands.clone();
+    let player_root = root.clone();
     let thread = std::thread::Builder::new()
         .name("spotless-player".into())
-        .spawn(move || app::run(root, own, inbox, on_event, on_position))
+        .spawn(move || app::run(player_root, own, inbox, on_event, on_position))
         .expect("spawn the player thread");
     let mut running = RUNNING.lock().expect("no panic while it is held");
     assert!(running.is_none(), "the player is already running");
-    *running = Some(Running { commands, thread });
+    *running = Some(Running {
+        commands,
+        thread,
+        root,
+    });
 }
 
 /// Sends one command (JSON, see `Command`).
@@ -129,7 +135,10 @@ pub unsafe extern "C" fn spotless_send(command: *const c_char) {
     // SAFETY: as this function's caller promises.
     let command: Command =
         serde_json::from_str(unsafe { text(command) }).expect("a command of this library");
-    if let Some(r) = RUNNING.lock().expect("no panic while it is held").as_ref() {
+    if let Some(r) = RUNNING.lock().expect("no panic while it is held").as_mut() {
+        if let Command::Library { path } = &command {
+            r.root.clone_from(path);
+        }
         let _ = r.commands.send_blocking(command);
     }
 }
@@ -144,9 +153,7 @@ pub extern "C" fn spotless_stop() {
     }
 }
 
-/// Ends the process at once. Java's own way out runs the exit handlers while
-/// its threads are held still, and libGLX's handler then waits for the X11
-/// lock one of them can have: about one quit in fifteen never ended.
+/// Exit after stopping the player without running X11 exit handlers.
 #[unsafe(no_mangle)]
 pub extern "C" fn spotless_exit() {
     // SAFETY: takes no pointers and does not return.
@@ -165,6 +172,15 @@ struct Tags {
     duration_ms: u64,
 }
 
+fn open_track(path: &Path) -> Option<std::fs::File> {
+    let root = RUNNING.lock().ok()?.as_ref()?.root.clone();
+    let rel = path.strip_prefix(&root).ok()?.to_str()?;
+    spotless_core::fsx::Dir::open(&root)
+        .ok()?
+        .open_file(rel)
+        .ok()
+}
+
 /// The tags of the audio file `path` as JSON. Free it with `spotless_free_text`.
 ///
 /// # Safety
@@ -172,7 +188,9 @@ struct Tags {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spotless_tags(path: *const c_char) -> *mut c_char {
     // SAFETY: as this function's caller promises.
-    let info = spotless_core::library::read_tags(Path::new(unsafe { text(path) }));
+    let info = open_track(Path::new(unsafe { text(path) }))
+        .map(|mut file| spotless_core::library::read_tags_from(&mut file))
+        .unwrap_or_default();
     let tags = Tags {
         title: info.title,
         artist: (!info.artists.is_empty()).then(|| info.artists.join("; ")),
@@ -203,7 +221,9 @@ pub unsafe extern "C" fn spotless_free_text(text: *mut c_char) {
 pub unsafe extern "C" fn spotless_cover(path: *const c_char, len: *mut usize) -> *mut u8 {
     // SAFETY: as this function's caller promises.
     let path = Path::new(unsafe { text(path) });
-    let Some(bytes) = spotless_core::library::read_embedded_cover(path) else {
+    let Some(bytes) = open_track(path)
+        .and_then(|mut file| spotless_core::library::read_embedded_cover_from(&mut file))
+    else {
         return std::ptr::null_mut();
     };
     // SAFETY: as this function's caller promises.

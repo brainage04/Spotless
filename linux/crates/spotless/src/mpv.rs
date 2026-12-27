@@ -193,10 +193,6 @@ impl Mpv {
     }
 
     fn create(base: &[(&str, &str)], required: &[(&str, &str)]) -> Result<Arc<Self>, String> {
-        // libmpv refuses to start unless LC_NUMERIC is C after GTK sets the user locale.
-        // SAFETY: called on the main thread before any other thread uses
-        // locale-dependent functions.
-        unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
         // SAFETY: plain constructor; null on failure.
         let handle = unsafe { mpv_create() };
         if handle.is_null() {

@@ -20,7 +20,7 @@ use crate::{PLAYLISTS_DIR, STATE_DIR};
 pub const AUDIO_EXTENSIONS: [&str; 10] = [
     "opus", "ogg", "oga", "m4a", "mp4", "aac", "mp3", "flac", "wav", "webm",
 ];
-const COVER_FILES: [&str; 4] = ["cover.jpg", "cover.png", "folder.jpg", "folder.png"];
+pub const COVER_FILES: [&str; 4] = ["cover.jpg", "cover.png", "folder.jpg", "folder.png"];
 pub const UNKNOWN_ALBUM: &str = "Unknown Album";
 pub const UNKNOWN_ARTIST: &str = "Unknown Artist";
 
