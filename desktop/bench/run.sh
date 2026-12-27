@@ -40,6 +40,7 @@ library=$scratch/library
 python3 "$root/desktop/bench/gen_library.py" "$library"
 mkdir -p "$out"
 compose=$root/desktop/build/compose/binaries/main-release/app/spotless-compose/bin/spotless-compose
+strip --strip-unneeded "$compose"
 libraries=$(package libglvnd^out)/lib:/run/opengl-driver/lib
 apps=(--gtk "$gtk" --compose "$compose" --compose-libraries "$libraries" --library "$library")
 {

@@ -39,6 +39,9 @@ def inspect_desktop(session, apps, out):
     subprocess.run(["gdbus", "wait", "--session", "--timeout", "10", "org.a11y.Bus"], env=env, check=True)
     address = call(["--session"], "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus.GetAddress").split("'")[1]
     bus = ["--address", address]
+    registry = subprocess.Popen(["at-spi2-registryd"], env={**env, "AT_SPI_BUS_ADDRESS": address})
+    session.procs.insert(2, registry)
+    subprocess.run(["gdbus", "wait", *bus, "--timeout", "10", "org.a11y.atspi.Registry"], env=env, check=True)
     root = "/org/a11y/atspi/accessible/root"
 
     def children():
@@ -53,6 +56,10 @@ def inspect_desktop(session, apps, out):
     children()
     for app in apps:
         start(app, watcher, f"{out}/{app.name}-access.log")
+        app.action("toggle-queue")
+        time.sleep(1)
+        session.screenshot(f"{out}/{app.name}-queue.png")
+        app.action("toggle-queue")
         info = SwayIpc(session.swaysock).send(4)
         with open(f"{out}/{app.name}-window.json", "w") as f:
             json.dump(info, f, indent=1)

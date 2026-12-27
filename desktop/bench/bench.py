@@ -325,7 +325,8 @@ def summary(runs):
     for run in runs:
         for k, v in flat(run):
             values.setdefault(k, []).append(v)
-    return {k: {"median": round(statistics.median(v), 3), "min": min(v), "max": max(v), "runs": len(v)} for k, v in values.items()}
+    return {k: {"started_at": runs[0]["started_at"], "median": round(statistics.median(v), 3), "min": min(v),
+                "max": max(v), "runs": len(v)} for k, v in values.items()}
 
 
 def main():
