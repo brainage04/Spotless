@@ -22,8 +22,6 @@
 | Idle RSS, MiB | 217.2 (216.7–217.3) | 381.6 (378.1–382.9) | 409.9 (407.9–410.5) |
 | Playing PSS, MiB | 202.5 (199–204) | 410.1 (405–413.2) | 448 (441.5–452.1) |
 | Playing RSS, MiB | 240.3 (236.8–241.8) | 433 (427.9–436.1) | 470.9 (464.4–475) |
-| Idle CPU, % | 0.3 (0.3–0.4) | 0.1 (0–0.1) | 0.1 (0–0.1) |
-| Playing CPU, % | 7.4 (3.53–7.6) | 4.0 (3.93–4.27) | 4.33 (4.07–4.53) |
 | Scroll CPU, seconds | 6.10 (5.84–6.29) | 15.09 (14.40–15.91) | 18.27 (17.77–18.32) |
 | Sway and X server scroll CPU, seconds | 0.62 (0.60–0.64) | 0.75 (0.74–0.77) | 0.70 (0.70–0.70) |
 | PSS after scroll, MiB | 219.2 (217–222.8) | 553.3 (544–557.4) | 564 (558.4–566.6) |
@@ -32,7 +30,9 @@
 | p99 gap, ms | 47.8 (43.8–48.2) | 21.7 (20.0–22.5) | 19.9 (19.1–26.5) |
 | Worst gap, ms | 50.2 (47.9–51.1) | 38.1 (35.9–44.0) | 35.5 (30.5–38.9) |
 
-Direct decoding cut median scroll CPU by 3.18 seconds (17.4%) and playing PSS by 37.9 MiB compared with JPEG. The frame run reused each home after scrolling, so the JPEG arm had warm thumbnails. GTK's first playback sample used 3.53% CPU and its other four used 7.33–7.60%. Sway's share also changed from 0.20% to 3.13–3.40%. Keep that spread in mind before projecting battery life.
+Direct decoding cut median scroll CPU by 3.18 seconds (17.4%) and playing PSS by 37.9 MiB compared with JPEG. The frame run reused each home after scrolling, so the JPEG arm had warm thumbnails.
+
+**Use the repeat below for idle and playback CPU.** The first series started the pointer near the top for the first GTK launch of the warm runs. Scrolling left it over the list for every later launch, including all Compose launches. GTK used 3.53% CPU first and 7.33–7.60% later. Sway went from 0.20% to 3.13–3.40%. Those figures mix launch order and pointer position. Scrolling itself always used the centre of the list.
 
 | Payload, one build | GTK | Compose |
 | --- | ---: | ---: |
@@ -40,6 +40,28 @@ Direct decoding cut median scroll CPU by 3.18 seconds (17.4%) and playing PSS by
 | Compressed, bytes | 4,244,008 | 77,548,265 |
 
 The reserved i3-12100F had eight logical CPUs. Load averaged 11.68 over the minute after building and generating the fixture. At the start of the 15 warm runs it ranged from 0.34 to 6.05. All 45 launches exited normally. All 15 playback checks found the generated track “Fever” at 19.46–19.97 seconds and passed the media controls.
+
+## Repeat with the pointer reset
+
+[Five more rounds](neutral/results.json) on [the same machine](neutral/host.log) placed the pointer at (640, 2) before **every** launch. GTK used less CPU during playback here. The repeat did not isolate hover effects or measure battery life. It used `1e148ad6e7982d8bf559f66ba6d9dfc7d2119b6e`, including the locale and file access fixes. Do not pool the two series.
+
+| Median (range), five runs | GTK | Compose direct | Compose JPEG |
+| --- | ---: | ---: | ---: |
+| Idle CPU, % of one core | 0.4 (0.3–0.4) | 0.1 (0–0.1) | 0.1 (0–0.2) |
+| Playing CPU, % of one core | 3.47 (3.47–3.53) | 4.20 (3.80–4.47) | 4.13 (3.93–4.27) |
+| Playing PSS, MiB | 199.7 (199.4–204.2) | 400.0 (395.7–420.6) | 441.3 (438.1–443.6) |
+| Fresh settled, seconds | 0.999 (0.952–1.145) | 1.633 (1.589–1.691) | 1.716 (1.656–1.765) |
+| Warm settled, seconds | 0.876 (0.836–0.883) | 0.795 (0.792–0.834) | 0.801 (0.791–0.816) |
+| Scroll CPU, seconds | 5.84 (5.62–6.19) | 15.40 (14.16–15.99) | 18.63 (18.09–19.24) |
+| Submissions/s | 49.8 (49.0–51.1) | 59.4 (59.3–59.5) | 59.4 (59.3–59.5) |
+
+Load ranged from 0.17 to 6.32 at the warm launches. All 45 launches exited normally. All 15 playback runs passed the sound, track, artwork and media checks. `bench-lint` reported no findings for the repeat.
+
+```sh
+nomad-heavy --host server2 --host-reason 'Repeat balanced pointer runs on same reserved GPU for playback CPU' \
+  --mem 40G --label spotless-fair-neutral --checkout . --fetch desktop/neutral-out -- \
+  nix develop -c desktop/bench/run.sh desktop/neutral-out --rounds 5
+```
 
 ## What the windows showed
 
@@ -79,7 +101,7 @@ The [first keyboard attempt](search.png) dropped the initial letter in GTK and l
 
 ## Method
 
-The measured source is `b48653cb1293fd92c18b035d55c021736bc7d2bc`. The GTK app's source is unchanged from `9248af1389cffa81e1d14ceb2b700eb3d2530cb4`. The trial adds a Rust library to the workspace, so both binaries use the same release build of the player. Run from the repo root:
+The first series used `b48653cb1293fd92c18b035d55c021736bc7d2bc`. Its GTK app's source is unchanged from `9248af1389cffa81e1d14ceb2b700eb3d2530cb4`. The trial adds a Rust library to the workspace, so both binaries use the same release build of the player. Run from the repo root:
 
 ```sh
 nomad-heavy --host server2 --host-reason 'Exclusive GPU retest: first shared run had load 27.40 on 8 CPUs' \
@@ -119,7 +141,7 @@ Keep the trial isolated. Use generated files and private XDG directories, as the
 
 Retest with equal rows traversed, compare actual presentation on the same display backend, and profile AWT layout and compilation separately. Resolve the desktop integration gaps, including sync, downloads, keyboard focus and accessible controls. Verify multiple library roots, folder art, saved state and quitting during edits before reconsidering a port.
 
-The timed builds predate the review fixes. `1ffb37ac90` moves numeric locale setup out of the shared player into GTK startup, confines bridge reads to the library directory and accounts for folder art and changed cover bytes. A [single smoke round](smoke/results.json) verified media controls after those changes. `d724a81841` also sets the numeric locale before the embedded player starts. The accessibility run used that release. Neither run contributes to the performance tables. Seeking with a decimal comma locale remains untested.
+The first series predates the review fixes. `1ffb37ac90` moves numeric locale setup out of the shared player into GTK startup, confines bridge reads to the library directory and accounts for folder art and changed cover bytes. A [single smoke round](smoke/results.json) verified media controls after those changes. `d724a81841` also sets the numeric locale before the embedded player starts. The accessibility run used that release. Neither the smoke nor the accessibility run contributes to the performance tables. `d34cee2e1b` shares startup with GTK's GUI tests and makes them reject unavailable playback. Seeking with a decimal comma locale remains untested.
 
 ## Release checks
 

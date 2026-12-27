@@ -1,0 +1,1916 @@
+{
+ "first_launch": {
+  "gtk": [
+   {
+    "started_at": "2026-12-28T01:34:31+10:00",
+    "window_s": 1.092,
+    "first_content_s": 1.145,
+    "settled_s": 1.145,
+    "scanned_s": 0.467,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:34:47+10:00",
+    "window_s": 0.84,
+    "first_content_s": 0.944,
+    "settled_s": 0.959,
+    "scanned_s": 0.426,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:34:56+10:00",
+    "window_s": 0.833,
+    "first_content_s": 0.935,
+    "settled_s": 0.952,
+    "scanned_s": 0.466,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:35:02+10:00",
+    "window_s": 0.869,
+    "first_content_s": 1.007,
+    "settled_s": 1.007,
+    "scanned_s": 0.423,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:35:11+10:00",
+    "window_s": 0.861,
+    "first_content_s": 0.982,
+    "settled_s": 0.999,
+    "scanned_s": 0.441,
+    "ended": true,
+    "arm": "gtk"
+   }
+  ],
+  "compose": [
+   {
+    "started_at": "2026-12-28T01:34:34+10:00",
+    "window_s": 0.621,
+    "first_content_s": 0.645,
+    "settled_s": 1.589,
+    "scanned_s": 1.298,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:34:44+10:00",
+    "window_s": 0.626,
+    "first_content_s": 0.653,
+    "settled_s": 1.633,
+    "scanned_s": 1.335,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:34:50+10:00",
+    "window_s": 0.613,
+    "first_content_s": 0.656,
+    "settled_s": 1.62,
+    "scanned_s": 1.32,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:34:59+10:00",
+    "window_s": 0.606,
+    "first_content_s": 0.632,
+    "settled_s": 1.659,
+    "scanned_s": 1.365,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:35:14+10:00",
+    "window_s": 0.61,
+    "first_content_s": 0.635,
+    "settled_s": 1.691,
+    "scanned_s": 1.383,
+    "ended": true,
+    "arm": "compose"
+   }
+  ],
+  "compose_jpeg": [
+   {
+    "started_at": "2026-12-28T01:34:37+10:00",
+    "window_s": 0.589,
+    "first_content_s": 0.623,
+    "settled_s": 1.716,
+    "scanned_s": 1.357,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:34:41+10:00",
+    "window_s": 0.588,
+    "first_content_s": 0.631,
+    "settled_s": 1.656,
+    "scanned_s": 1.298,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:34:53+10:00",
+    "window_s": 0.598,
+    "first_content_s": 0.634,
+    "settled_s": 1.727,
+    "scanned_s": 1.351,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:35:05+10:00",
+    "window_s": 0.615,
+    "first_content_s": 0.653,
+    "settled_s": 1.711,
+    "scanned_s": 1.353,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:35:08+10:00",
+    "window_s": 0.611,
+    "first_content_s": 0.655,
+    "settled_s": 1.765,
+    "scanned_s": 1.399,
+    "ended": true,
+    "arm": "compose_jpeg"
+   }
+  ]
+ },
+ "run": {
+  "gtk": [
+   {
+    "started_at": "2026-12-28T01:35:17+10:00",
+    "load": 6.31982421875,
+    "start": {
+     "window_s": 0.782,
+     "first_content_s": 0.836,
+     "settled_s": 0.836
+    },
+    "window": {
+     "shell": "xdg_shell",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 215.4,
+     "pss_mib": 176.9,
+     "private_dirty_mib": 68.7
+    },
+    "idle_cpu_percent": {
+     "app": 0.4,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.47,
+     "compositor": 0.27
+    },
+    "play_memory": {
+     "rss_mib": 238.1,
+     "pss_mib": 199.6,
+     "private_dirty_mib": 83.7
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.968319
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 5.64,
+     "compositor": 0.63
+    },
+    "scroll_memory": {
+     "rss_mib": 252.7,
+     "pss_mib": 214.2,
+     "private_dirty_mib": 95.6
+    },
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:39:49+10:00",
+    "load": 0.833984375,
+    "start": {
+     "window_s": 0.826,
+     "first_content_s": 0.876,
+     "settled_s": 0.876
+    },
+    "window": {
+     "shell": "xdg_shell",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 215.4,
+     "pss_mib": 177.4,
+     "private_dirty_mib": 68.7
+    },
+    "idle_cpu_percent": {
+     "app": 0.4,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.53,
+     "compositor": 0.27
+    },
+    "play_memory": {
+     "rss_mib": 239.2,
+     "pss_mib": 201.2,
+     "private_dirty_mib": 84.8
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.968506
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 5.84,
+     "compositor": 0.63
+    },
+    "scroll_memory": {
+     "rss_mib": 253.4,
+     "pss_mib": 215.4,
+     "private_dirty_mib": 96.5
+    },
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:42:31+10:00",
+    "load": 0.306640625,
+    "start": {
+     "window_s": 0.837,
+     "first_content_s": 0.88,
+     "settled_s": 0.88
+    },
+    "window": {
+     "shell": "xdg_shell",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 214.8,
+     "pss_mib": 176.9,
+     "private_dirty_mib": 68.2
+    },
+    "idle_cpu_percent": {
+     "app": 0.3,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.53,
+     "compositor": 0.27
+    },
+    "play_memory": {
+     "rss_mib": 237.7,
+     "pss_mib": 199.7,
+     "private_dirty_mib": 84.5
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.946952
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 5.85,
+     "compositor": 0.65
+    },
+    "scroll_memory": {
+     "rss_mib": 252.3,
+     "pss_mib": 214.3,
+     "private_dirty_mib": 95.5
+    },
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:44:19+10:00",
+    "load": 0.29150390625,
+    "start": {
+     "window_s": 0.823,
+     "first_content_s": 0.883,
+     "settled_s": 0.883
+    },
+    "window": {
+     "shell": "xdg_shell",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 218.0,
+     "pss_mib": 180.1,
+     "private_dirty_mib": 71.4
+    },
+    "idle_cpu_percent": {
+     "app": 0.4,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.47,
+     "compositor": 0.27
+    },
+    "play_memory": {
+     "rss_mib": 242.2,
+     "pss_mib": 204.2,
+     "private_dirty_mib": 87.8
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.954383
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 5.62,
+     "compositor": 0.63
+    },
+    "scroll_memory": {
+     "rss_mib": 256.7,
+     "pss_mib": 218.7,
+     "private_dirty_mib": 99.7
+    },
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:47:02+10:00",
+    "load": 0.57568359375,
+    "start": {
+     "window_s": 0.811,
+     "first_content_s": 0.867,
+     "settled_s": 0.867
+    },
+    "window": {
+     "shell": "xdg_shell",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 215.4,
+     "pss_mib": 177.5,
+     "private_dirty_mib": 68.7
+    },
+    "idle_cpu_percent": {
+     "app": 0.4,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.47,
+     "compositor": 0.27
+    },
+    "play_memory": {
+     "rss_mib": 237.3,
+     "pss_mib": 199.4,
+     "private_dirty_mib": 83.9
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.968378
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 6.19,
+     "compositor": 0.63
+    },
+    "scroll_memory": {
+     "rss_mib": 256.9,
+     "pss_mib": 218.9,
+     "private_dirty_mib": 97.9
+    },
+    "ended": true,
+    "arm": "gtk"
+   }
+  ],
+  "compose": [
+   {
+    "started_at": "2026-12-28T01:36:12+10:00",
+    "load": 2.6298828125,
+    "start": {
+     "window_s": 0.714,
+     "first_content_s": 0.736,
+     "settled_s": 0.834
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 380.1,
+     "pss_mib": 357.1,
+     "private_dirty_mib": 254.4
+    },
+    "idle_cpu_percent": {
+     "app": 0.1,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.47,
+     "compositor": 0.2
+    },
+    "play_memory": {
+     "rss_mib": 443.7,
+     "pss_mib": 420.6,
+     "private_dirty_mib": 307.1
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.968207
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 14.16,
+     "compositor": 0.74
+    },
+    "scroll_memory": {
+     "rss_mib": 577.2,
+     "pss_mib": 554.0,
+     "private_dirty_mib": 441.0
+    },
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:38:54+10:00",
+    "load": 1.2216796875,
+    "start": {
+     "window_s": 0.688,
+     "first_content_s": 0.726,
+     "settled_s": 0.792
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 364.9,
+     "pss_mib": 342.0,
+     "private_dirty_mib": 242.3
+    },
+    "idle_cpu_percent": {
+     "app": 0.1,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.8,
+     "compositor": 0.2
+    },
+    "play_memory": {
+     "rss_mib": 422.7,
+     "pss_mib": 400.0,
+     "private_dirty_mib": 289.8
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.47789
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 15.48,
+     "compositor": 0.75
+    },
+    "scroll_memory": {
+     "rss_mib": 576.6,
+     "pss_mib": 554.0,
+     "private_dirty_mib": 443.9
+    },
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:40:43+10:00",
+    "load": 0.49755859375,
+    "start": {
+     "window_s": 0.685,
+     "first_content_s": 0.727,
+     "settled_s": 0.794
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 371.7,
+     "pss_mib": 349.2,
+     "private_dirty_mib": 246.1
+    },
+    "idle_cpu_percent": {
+     "app": 0.1,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.93,
+     "compositor": 0.13
+    },
+    "play_memory": {
+     "rss_mib": 418.3,
+     "pss_mib": 395.7,
+     "private_dirty_mib": 284.0
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.946999
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 15.99,
+     "compositor": 0.76
+    },
+    "scroll_memory": {
+     "rss_mib": 595.2,
+     "pss_mib": 572.6,
+     "private_dirty_mib": 461.8
+    },
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:43:25+10:00",
+    "load": 0.173828125,
+    "start": {
+     "window_s": 0.692,
+     "first_content_s": 0.728,
+     "settled_s": 0.812
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 369.1,
+     "pss_mib": 346.6,
+     "private_dirty_mib": 246.6
+    },
+    "idle_cpu_percent": {
+     "app": 0.0,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.2,
+     "compositor": 0.2
+    },
+    "play_memory": {
+     "rss_mib": 429.1,
+     "pss_mib": 406.5,
+     "private_dirty_mib": 295.7
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.456564
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 15.4,
+     "compositor": 0.76
+    },
+    "scroll_memory": {
+     "rss_mib": 579.6,
+     "pss_mib": 557.0,
+     "private_dirty_mib": 446.4
+    },
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:47:56+10:00",
+    "load": 0.5595703125,
+    "start": {
+     "window_s": 0.683,
+     "first_content_s": 0.698,
+     "settled_s": 0.795
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 367.6,
+     "pss_mib": 345.2,
+     "private_dirty_mib": 245.2
+    },
+    "idle_cpu_percent": {
+     "app": 0.0,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.4,
+     "compositor": 0.2
+    },
+    "play_memory": {
+     "rss_mib": 420.0,
+     "pss_mib": 397.5,
+     "private_dirty_mib": 286.7
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.456612
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 14.68,
+     "compositor": 0.74
+    },
+    "scroll_memory": {
+     "rss_mib": 587.3,
+     "pss_mib": 564.8,
+     "private_dirty_mib": 454.1
+    },
+    "ended": true,
+    "arm": "compose"
+   }
+  ],
+  "compose_jpeg": [
+   {
+    "started_at": "2026-12-28T01:37:06+10:00",
+    "load": 1.27587890625,
+    "start": {
+     "window_s": 0.695,
+     "first_content_s": 0.732,
+     "settled_s": 0.795
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 402.6,
+     "pss_mib": 379.6,
+     "private_dirty_mib": 278.8
+    },
+    "idle_cpu_percent": {
+     "app": 0.1,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.13,
+     "compositor": 0.27
+    },
+    "play_memory": {
+     "rss_mib": 466.7,
+     "pss_mib": 443.6,
+     "private_dirty_mib": 330.4
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.946937
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 18.91,
+     "compositor": 0.69
+    },
+    "scroll_memory": {
+     "rss_mib": 612.8,
+     "pss_mib": 589.8,
+     "private_dirty_mib": 476.7
+    },
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:38:00+10:00",
+    "load": 0.96630859375,
+    "start": {
+     "window_s": 0.692,
+     "first_content_s": 0.729,
+     "settled_s": 0.812
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 405.2,
+     "pss_mib": 382.3,
+     "private_dirty_mib": 281.5
+    },
+    "idle_cpu_percent": {
+     "app": 0.1,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.27,
+     "compositor": 0.13
+    },
+    "play_memory": {
+     "rss_mib": 464.3,
+     "pss_mib": 441.3,
+     "private_dirty_mib": 327.8
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.456544
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 18.63,
+     "compositor": 0.7
+    },
+    "scroll_memory": {
+     "rss_mib": 607.9,
+     "pss_mib": 585.0,
+     "private_dirty_mib": 471.7
+    },
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:41:37+10:00",
+    "load": 0.38623046875,
+    "start": {
+     "window_s": 0.696,
+     "first_content_s": 0.734,
+     "settled_s": 0.816
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 407.9,
+     "pss_mib": 385.3,
+     "private_dirty_mib": 282.2
+    },
+    "idle_cpu_percent": {
+     "app": 0.1,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.13,
+     "compositor": 0.2
+    },
+    "play_memory": {
+     "rss_mib": 460.8,
+     "pss_mib": 438.1,
+     "private_dirty_mib": 324.2
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.968239
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 19.24,
+     "compositor": 0.72
+    },
+    "scroll_memory": {
+     "rss_mib": 600.8,
+     "pss_mib": 578.1,
+     "private_dirty_mib": 464.5
+    },
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:45:14+10:00",
+    "load": 0.3388671875,
+    "start": {
+     "window_s": 0.686,
+     "first_content_s": 0.733,
+     "settled_s": 0.801
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 404.2,
+     "pss_mib": 381.7,
+     "private_dirty_mib": 278.8
+    },
+    "idle_cpu_percent": {
+     "app": 0.2,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 4.27,
+     "compositor": 0.2
+    },
+    "play_memory": {
+     "rss_mib": 462.3,
+     "pss_mib": 439.6,
+     "private_dirty_mib": 326.0
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.968542
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 18.09,
+     "compositor": 0.69
+    },
+    "scroll_memory": {
+     "rss_mib": 596.2,
+     "pss_mib": 573.6,
+     "private_dirty_mib": 460.2
+    },
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:46:08+10:00",
+    "load": 0.4892578125,
+    "start": {
+     "window_s": 0.679,
+     "first_content_s": 0.708,
+     "settled_s": 0.791
+    },
+    "window": {
+     "shell": "xwayland",
+     "name": "Spotless",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 820
+     }
+    },
+    "idle_memory": {
+     "rss_mib": 403.5,
+     "pss_mib": 380.9,
+     "private_dirty_mib": 279.8
+    },
+    "idle_cpu_percent": {
+     "app": 0.0,
+     "compositor": 0.0
+    },
+    "play_cpu_percent": {
+     "app": 3.93,
+     "compositor": 0.13
+    },
+    "play_memory": {
+     "rss_mib": 465.1,
+     "pss_mib": 442.5,
+     "private_dirty_mib": 328.5
+    },
+    "playing": {
+     "playing": true,
+     "title": "Fever",
+     "art": true,
+     "position_s": 19.954322
+    },
+    "media_keys": {
+     "next": true,
+     "pause": true,
+     "cover": true
+    },
+    "scroll_cpu_s": {
+     "app": 18.57,
+     "compositor": 0.7
+    },
+    "scroll_memory": {
+     "rss_mib": 591.7,
+     "pss_mib": 569.1,
+     "private_dirty_mib": 455.6
+    },
+    "ended": true,
+    "arm": "compose_jpeg"
+   }
+  ]
+ },
+ "frames": {
+  "gtk": [
+   {
+    "started_at": "2026-12-28T01:49:08+10:00",
+    "frames": 537,
+    "frames_per_s": 51.1,
+    "gap_p95_ms": 39.4,
+    "gap_p99_ms": 46.3,
+    "gap_max_ms": 50.0,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:50:37+10:00",
+    "frames": 516,
+    "frames_per_s": 49.0,
+    "gap_p95_ms": 40.8,
+    "gap_p99_ms": 48.1,
+    "gap_max_ms": 50.1,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:51:31+10:00",
+    "frames": 524,
+    "frames_per_s": 49.8,
+    "gap_p95_ms": 40.8,
+    "gap_p99_ms": 47.8,
+    "gap_max_ms": 51.1,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:52:06+10:00",
+    "frames": 521,
+    "frames_per_s": 49.5,
+    "gap_p95_ms": 39.8,
+    "gap_p99_ms": 47.1,
+    "gap_max_ms": 50.4,
+    "ended": true,
+    "arm": "gtk"
+   },
+   {
+    "started_at": "2026-12-28T01:52:59+10:00",
+    "frames": 531,
+    "frames_per_s": 50.7,
+    "gap_p95_ms": 39.7,
+    "gap_p99_ms": 46.7,
+    "gap_max_ms": 51.5,
+    "ended": true,
+    "arm": "gtk"
+   }
+  ],
+  "compose": [
+   {
+    "started_at": "2026-12-28T01:49:26+10:00",
+    "frames": 599,
+    "frames_per_s": 59.4,
+    "gap_p95_ms": 17.4,
+    "gap_p99_ms": 22.2,
+    "gap_max_ms": 46.9,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:50:20+10:00",
+    "frames": 602,
+    "frames_per_s": 59.5,
+    "gap_p95_ms": 17.4,
+    "gap_p99_ms": 19.6,
+    "gap_max_ms": 35.3,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:50:55+10:00",
+    "frames": 599,
+    "frames_per_s": 59.4,
+    "gap_p95_ms": 17.5,
+    "gap_p99_ms": 22.4,
+    "gap_max_ms": 32.9,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:51:48+10:00",
+    "frames": 598,
+    "frames_per_s": 59.3,
+    "gap_p95_ms": 17.4,
+    "gap_p99_ms": 21.6,
+    "gap_max_ms": 34.4,
+    "ended": true,
+    "arm": "compose"
+   },
+   {
+    "started_at": "2026-12-28T01:53:17+10:00",
+    "frames": 597,
+    "frames_per_s": 59.3,
+    "gap_p95_ms": 17.5,
+    "gap_p99_ms": 20.8,
+    "gap_max_ms": 33.0,
+    "ended": true,
+    "arm": "compose"
+   }
+  ],
+  "compose_jpeg": [
+   {
+    "started_at": "2026-12-28T01:49:44+10:00",
+    "frames": 600,
+    "frames_per_s": 59.5,
+    "gap_p95_ms": 17.5,
+    "gap_p99_ms": 21.1,
+    "gap_max_ms": 44.5,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:50:02+10:00",
+    "frames": 599,
+    "frames_per_s": 59.3,
+    "gap_p95_ms": 17.6,
+    "gap_p99_ms": 25.4,
+    "gap_max_ms": 53.8,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:51:13+10:00",
+    "frames": 602,
+    "frames_per_s": 59.4,
+    "gap_p95_ms": 17.5,
+    "gap_p99_ms": 19.3,
+    "gap_max_ms": 37.1,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:52:24+10:00",
+    "frames": 599,
+    "frames_per_s": 59.3,
+    "gap_p95_ms": 17.6,
+    "gap_p99_ms": 21.9,
+    "gap_max_ms": 43.1,
+    "ended": true,
+    "arm": "compose_jpeg"
+   },
+   {
+    "started_at": "2026-12-28T01:52:42+10:00",
+    "frames": 598,
+    "frames_per_s": 59.4,
+    "gap_p95_ms": 17.5,
+    "gap_p99_ms": 20.3,
+    "gap_max_ms": 35.9,
+    "ended": true,
+    "arm": "compose_jpeg"
+   }
+  ]
+ },
+ "nproc": 8,
+ "summary": {
+  "first_launch": {
+   "gtk": {
+    "window_s": {
+     "started_at": "2026-12-28T01:34:31+10:00",
+     "median": 0.861,
+     "min": 0.833,
+     "max": 1.092,
+     "runs": 5
+    },
+    "first_content_s": {
+     "started_at": "2026-12-28T01:34:31+10:00",
+     "median": 0.982,
+     "min": 0.935,
+     "max": 1.145,
+     "runs": 5
+    },
+    "settled_s": {
+     "started_at": "2026-12-28T01:34:31+10:00",
+     "median": 0.999,
+     "min": 0.952,
+     "max": 1.145,
+     "runs": 5
+    },
+    "scanned_s": {
+     "started_at": "2026-12-28T01:34:31+10:00",
+     "median": 0.441,
+     "min": 0.423,
+     "max": 0.467,
+     "runs": 5
+    }
+   },
+   "compose": {
+    "window_s": {
+     "started_at": "2026-12-28T01:34:34+10:00",
+     "median": 0.613,
+     "min": 0.606,
+     "max": 0.626,
+     "runs": 5
+    },
+    "first_content_s": {
+     "started_at": "2026-12-28T01:34:34+10:00",
+     "median": 0.645,
+     "min": 0.632,
+     "max": 0.656,
+     "runs": 5
+    },
+    "settled_s": {
+     "started_at": "2026-12-28T01:34:34+10:00",
+     "median": 1.633,
+     "min": 1.589,
+     "max": 1.691,
+     "runs": 5
+    },
+    "scanned_s": {
+     "started_at": "2026-12-28T01:34:34+10:00",
+     "median": 1.335,
+     "min": 1.298,
+     "max": 1.383,
+     "runs": 5
+    }
+   },
+   "compose_jpeg": {
+    "window_s": {
+     "started_at": "2026-12-28T01:34:37+10:00",
+     "median": 0.598,
+     "min": 0.588,
+     "max": 0.615,
+     "runs": 5
+    },
+    "first_content_s": {
+     "started_at": "2026-12-28T01:34:37+10:00",
+     "median": 0.634,
+     "min": 0.623,
+     "max": 0.655,
+     "runs": 5
+    },
+    "settled_s": {
+     "started_at": "2026-12-28T01:34:37+10:00",
+     "median": 1.716,
+     "min": 1.656,
+     "max": 1.765,
+     "runs": 5
+    },
+    "scanned_s": {
+     "started_at": "2026-12-28T01:34:37+10:00",
+     "median": 1.353,
+     "min": 1.298,
+     "max": 1.399,
+     "runs": 5
+    }
+   }
+  },
+  "run": {
+   "gtk": {
+    "load": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.576,
+     "min": 0.29150390625,
+     "max": 6.31982421875,
+     "runs": 5
+    },
+    "start.window_s": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.823,
+     "min": 0.782,
+     "max": 0.837,
+     "runs": 5
+    },
+    "start.first_content_s": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.876,
+     "min": 0.836,
+     "max": 0.883,
+     "runs": 5
+    },
+    "start.settled_s": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.876,
+     "min": 0.836,
+     "max": 0.883,
+     "runs": 5
+    },
+    "window.rect.x": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "runs": 5
+    },
+    "window.rect.y": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "runs": 5
+    },
+    "window.rect.width": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 1280,
+     "min": 1280,
+     "max": 1280,
+     "runs": 5
+    },
+    "window.rect.height": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 820,
+     "min": 820,
+     "max": 820,
+     "runs": 5
+    },
+    "idle_memory.rss_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 215.4,
+     "min": 214.8,
+     "max": 218.0,
+     "runs": 5
+    },
+    "idle_memory.pss_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 177.4,
+     "min": 176.9,
+     "max": 180.1,
+     "runs": 5
+    },
+    "idle_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 68.7,
+     "min": 68.2,
+     "max": 71.4,
+     "runs": 5
+    },
+    "idle_cpu_percent.app": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.4,
+     "min": 0.3,
+     "max": 0.4,
+     "runs": 5
+    },
+    "idle_cpu_percent.compositor": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "runs": 5
+    },
+    "play_cpu_percent.app": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 3.47,
+     "min": 3.47,
+     "max": 3.53,
+     "runs": 5
+    },
+    "play_cpu_percent.compositor": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.27,
+     "min": 0.27,
+     "max": 0.27,
+     "runs": 5
+    },
+    "play_memory.rss_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 238.1,
+     "min": 237.3,
+     "max": 242.2,
+     "runs": 5
+    },
+    "play_memory.pss_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 199.7,
+     "min": 199.4,
+     "max": 204.2,
+     "runs": 5
+    },
+    "play_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 84.5,
+     "min": 83.7,
+     "max": 87.8,
+     "runs": 5
+    },
+    "playing.position_s": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 19.968,
+     "min": 19.946952,
+     "max": 19.968506,
+     "runs": 5
+    },
+    "scroll_cpu_s.app": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 5.84,
+     "min": 5.62,
+     "max": 6.19,
+     "runs": 5
+    },
+    "scroll_cpu_s.compositor": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 0.63,
+     "min": 0.63,
+     "max": 0.65,
+     "runs": 5
+    },
+    "scroll_memory.rss_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 253.4,
+     "min": 252.3,
+     "max": 256.9,
+     "runs": 5
+    },
+    "scroll_memory.pss_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 215.4,
+     "min": 214.2,
+     "max": 218.9,
+     "runs": 5
+    },
+    "scroll_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:35:17+10:00",
+     "median": 96.5,
+     "min": 95.5,
+     "max": 99.7,
+     "runs": 5
+    }
+   },
+   "compose": {
+    "load": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.56,
+     "min": 0.173828125,
+     "max": 2.6298828125,
+     "runs": 5
+    },
+    "start.window_s": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.688,
+     "min": 0.683,
+     "max": 0.714,
+     "runs": 5
+    },
+    "start.first_content_s": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.727,
+     "min": 0.698,
+     "max": 0.736,
+     "runs": 5
+    },
+    "start.settled_s": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.795,
+     "min": 0.792,
+     "max": 0.834,
+     "runs": 5
+    },
+    "window.rect.x": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "runs": 5
+    },
+    "window.rect.y": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "runs": 5
+    },
+    "window.rect.width": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 1280,
+     "min": 1280,
+     "max": 1280,
+     "runs": 5
+    },
+    "window.rect.height": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 820,
+     "min": 820,
+     "max": 820,
+     "runs": 5
+    },
+    "idle_memory.rss_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 369.1,
+     "min": 364.9,
+     "max": 380.1,
+     "runs": 5
+    },
+    "idle_memory.pss_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 346.6,
+     "min": 342.0,
+     "max": 357.1,
+     "runs": 5
+    },
+    "idle_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 246.1,
+     "min": 242.3,
+     "max": 254.4,
+     "runs": 5
+    },
+    "idle_cpu_percent.app": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.1,
+     "min": 0.0,
+     "max": 0.1,
+     "runs": 5
+    },
+    "idle_cpu_percent.compositor": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "runs": 5
+    },
+    "play_cpu_percent.app": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 4.2,
+     "min": 3.8,
+     "max": 4.47,
+     "runs": 5
+    },
+    "play_cpu_percent.compositor": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.2,
+     "min": 0.13,
+     "max": 0.2,
+     "runs": 5
+    },
+    "play_memory.rss_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 422.7,
+     "min": 418.3,
+     "max": 443.7,
+     "runs": 5
+    },
+    "play_memory.pss_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 400.0,
+     "min": 395.7,
+     "max": 420.6,
+     "runs": 5
+    },
+    "play_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 289.8,
+     "min": 284.0,
+     "max": 307.1,
+     "runs": 5
+    },
+    "playing.position_s": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 19.478,
+     "min": 19.456564,
+     "max": 19.968207,
+     "runs": 5
+    },
+    "scroll_cpu_s.app": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 15.4,
+     "min": 14.16,
+     "max": 15.99,
+     "runs": 5
+    },
+    "scroll_cpu_s.compositor": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 0.75,
+     "min": 0.74,
+     "max": 0.76,
+     "runs": 5
+    },
+    "scroll_memory.rss_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 579.6,
+     "min": 576.6,
+     "max": 595.2,
+     "runs": 5
+    },
+    "scroll_memory.pss_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 557.0,
+     "min": 554.0,
+     "max": 572.6,
+     "runs": 5
+    },
+    "scroll_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:36:12+10:00",
+     "median": 446.4,
+     "min": 441.0,
+     "max": 461.8,
+     "runs": 5
+    }
+   },
+   "compose_jpeg": {
+    "load": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.489,
+     "min": 0.3388671875,
+     "max": 1.27587890625,
+     "runs": 5
+    },
+    "start.window_s": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.692,
+     "min": 0.679,
+     "max": 0.696,
+     "runs": 5
+    },
+    "start.first_content_s": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.732,
+     "min": 0.708,
+     "max": 0.734,
+     "runs": 5
+    },
+    "start.settled_s": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.801,
+     "min": 0.791,
+     "max": 0.816,
+     "runs": 5
+    },
+    "window.rect.x": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "runs": 5
+    },
+    "window.rect.y": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "runs": 5
+    },
+    "window.rect.width": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 1280,
+     "min": 1280,
+     "max": 1280,
+     "runs": 5
+    },
+    "window.rect.height": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 820,
+     "min": 820,
+     "max": 820,
+     "runs": 5
+    },
+    "idle_memory.rss_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 404.2,
+     "min": 402.6,
+     "max": 407.9,
+     "runs": 5
+    },
+    "idle_memory.pss_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 381.7,
+     "min": 379.6,
+     "max": 385.3,
+     "runs": 5
+    },
+    "idle_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 279.8,
+     "min": 278.8,
+     "max": 282.2,
+     "runs": 5
+    },
+    "idle_cpu_percent.app": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.1,
+     "min": 0.0,
+     "max": 0.2,
+     "runs": 5
+    },
+    "idle_cpu_percent.compositor": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "runs": 5
+    },
+    "play_cpu_percent.app": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 4.13,
+     "min": 3.93,
+     "max": 4.27,
+     "runs": 5
+    },
+    "play_cpu_percent.compositor": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.2,
+     "min": 0.13,
+     "max": 0.27,
+     "runs": 5
+    },
+    "play_memory.rss_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 464.3,
+     "min": 460.8,
+     "max": 466.7,
+     "runs": 5
+    },
+    "play_memory.pss_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 441.3,
+     "min": 438.1,
+     "max": 443.6,
+     "runs": 5
+    },
+    "play_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 327.8,
+     "min": 324.2,
+     "max": 330.4,
+     "runs": 5
+    },
+    "playing.position_s": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 19.954,
+     "min": 19.456544,
+     "max": 19.968542,
+     "runs": 5
+    },
+    "scroll_cpu_s.app": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 18.63,
+     "min": 18.09,
+     "max": 19.24,
+     "runs": 5
+    },
+    "scroll_cpu_s.compositor": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 0.7,
+     "min": 0.69,
+     "max": 0.72,
+     "runs": 5
+    },
+    "scroll_memory.rss_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 600.8,
+     "min": 591.7,
+     "max": 612.8,
+     "runs": 5
+    },
+    "scroll_memory.pss_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 578.1,
+     "min": 569.1,
+     "max": 589.8,
+     "runs": 5
+    },
+    "scroll_memory.private_dirty_mib": {
+     "started_at": "2026-12-28T01:37:06+10:00",
+     "median": 464.5,
+     "min": 455.6,
+     "max": 476.7,
+     "runs": 5
+    }
+   }
+  },
+  "frames": {
+   "gtk": {
+    "frames": {
+     "started_at": "2026-12-28T01:49:08+10:00",
+     "median": 524,
+     "min": 516,
+     "max": 537,
+     "runs": 5
+    },
+    "frames_per_s": {
+     "started_at": "2026-12-28T01:49:08+10:00",
+     "median": 49.8,
+     "min": 49.0,
+     "max": 51.1,
+     "runs": 5
+    },
+    "gap_p95_ms": {
+     "started_at": "2026-12-28T01:49:08+10:00",
+     "median": 39.8,
+     "min": 39.4,
+     "max": 40.8,
+     "runs": 5
+    },
+    "gap_p99_ms": {
+     "started_at": "2026-12-28T01:49:08+10:00",
+     "median": 47.1,
+     "min": 46.3,
+     "max": 48.1,
+     "runs": 5
+    },
+    "gap_max_ms": {
+     "started_at": "2026-12-28T01:49:08+10:00",
+     "median": 50.4,
+     "min": 50.0,
+     "max": 51.5,
+     "runs": 5
+    }
+   },
+   "compose": {
+    "frames": {
+     "started_at": "2026-12-28T01:49:26+10:00",
+     "median": 599,
+     "min": 597,
+     "max": 602,
+     "runs": 5
+    },
+    "frames_per_s": {
+     "started_at": "2026-12-28T01:49:26+10:00",
+     "median": 59.4,
+     "min": 59.3,
+     "max": 59.5,
+     "runs": 5
+    },
+    "gap_p95_ms": {
+     "started_at": "2026-12-28T01:49:26+10:00",
+     "median": 17.4,
+     "min": 17.4,
+     "max": 17.5,
+     "runs": 5
+    },
+    "gap_p99_ms": {
+     "started_at": "2026-12-28T01:49:26+10:00",
+     "median": 21.6,
+     "min": 19.6,
+     "max": 22.4,
+     "runs": 5
+    },
+    "gap_max_ms": {
+     "started_at": "2026-12-28T01:49:26+10:00",
+     "median": 34.4,
+     "min": 32.9,
+     "max": 46.9,
+     "runs": 5
+    }
+   },
+   "compose_jpeg": {
+    "frames": {
+     "started_at": "2026-12-28T01:49:44+10:00",
+     "median": 599,
+     "min": 598,
+     "max": 602,
+     "runs": 5
+    },
+    "frames_per_s": {
+     "started_at": "2026-12-28T01:49:44+10:00",
+     "median": 59.4,
+     "min": 59.3,
+     "max": 59.5,
+     "runs": 5
+    },
+    "gap_p95_ms": {
+     "started_at": "2026-12-28T01:49:44+10:00",
+     "median": 17.5,
+     "min": 17.5,
+     "max": 17.6,
+     "runs": 5
+    },
+    "gap_p99_ms": {
+     "started_at": "2026-12-28T01:49:44+10:00",
+     "median": 21.1,
+     "min": 19.3,
+     "max": 25.4,
+     "runs": 5
+    },
+    "gap_max_ms": {
+     "started_at": "2026-12-28T01:49:44+10:00",
+     "median": 43.1,
+     "min": 35.9,
+     "max": 53.8,
+     "runs": 5
+    }
+   }
+  }
+ }
+}
