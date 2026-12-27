@@ -108,6 +108,9 @@ pub unsafe extern "C" fn spotless_start(
     on_event: OnEvent,
     on_position: OnPosition,
 ) {
+    // SAFETY: the host has set its locale but has not started the player, scanner or UI.
+    // libmpv requires the C numeric locale.
+    unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
     // SAFETY: as this function's caller promises.
     let root = PathBuf::from(unsafe { text(root) });
     let (commands, inbox) = async_channel::unbounded();
