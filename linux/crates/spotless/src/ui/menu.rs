@@ -243,8 +243,12 @@ pub fn ask_text(
     dialog.set_default_response(Some("ok"));
     dialog.set_close_response("cancel");
     dialog.set_response_enabled("ok", !initial.trim().is_empty());
-    let d = dialog.clone();
-    entry.connect_changed(move |e| d.set_response_enabled("ok", !e.text().trim().is_empty()));
+    let d = dialog.downgrade();
+    entry.connect_changed(move |e| {
+        if let Some(d) = d.upgrade() {
+            d.set_response_enabled("ok", !e.text().trim().is_empty());
+        }
+    });
     let e = entry.clone();
     dialog.connect_response(None, move |_, response| {
         let text = e.text().trim().to_owned();
