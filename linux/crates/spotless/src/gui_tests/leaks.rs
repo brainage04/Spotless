@@ -1,5 +1,6 @@
-//! Every page, the queue panel, the now-playing bar and the setup assistant
-//! free their widgets, models and items once they are closed or replaced.
+//! Every page, the queue panel, the now-playing bar, the setup assistant and
+//! the name prompt free their widgets, models and items once they are closed
+//! or replaced.
 //! Before d79cca2 four reference cycles kept every visited page alive; a
 //! page that had the keyboard focus, the Downloads and Settings forms and
 //! the setup assistant still leaked after it.
@@ -159,6 +160,23 @@ fn walk() -> Vec<String> {
             app.player.pause();
             quiesce(&app);
         }
+
+        // A name prompt (new or renamed playlist): the entry must not keep
+        // the dialog alive after it closes.
+        crate::ui::menu::ask_text(&app, "New playlist", "", "Create", |_| {});
+        quiesce(&app);
+        let dialog = app.window.visible_dialog().expect("name dialog");
+        let mut seen = Vec::new();
+        collect(dialog.upcast_ref(), &mut seen);
+        dialog.force_close();
+        drop(dialog);
+        quiesce(&app);
+        report(
+            &mut failures,
+            &format!("round {round}, name prompt"),
+            &seen,
+            Expect::AllFreed,
+        );
 
         // The setup assistant.
         crate::ui::setup::open(&app);
