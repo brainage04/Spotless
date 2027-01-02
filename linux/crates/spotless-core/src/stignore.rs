@@ -35,6 +35,14 @@ pub fn ensure(root: &Path) -> io::Result<bool> {
         Err(e) => return Err(e),
     };
     match with_rules(existing.as_deref()) {
+        Some(text) if text.len() as u64 > max => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "adding the missing rules would make {FILE_NAME} larger than {max} bytes, so \
+                 it is left unchanged; add these lines to it by hand if they are missing: {}",
+                RULES.join(" ")
+            ),
+        )),
         Some(text) => dir.write_atomic(FILE_NAME, &text).map(|()| true),
         None => Ok(false),
     }
@@ -126,6 +134,25 @@ mod tests {
             "{msg}"
         );
         assert_eq!(fs::read(&path).unwrap(), big);
+    }
+
+    /// A `.stignore` at the size limit is not pushed over it by appending
+    /// the missing rules: it is left unchanged and reported like a larger
+    /// one.
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn refuses_to_append_rules_past_the_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let full = vec![b'x'; crate::limits::MAX_STIGNORE_BYTES as usize];
+        fs::write(&path, &full).unwrap();
+        let e = ensure(dir.path()).unwrap_err();
+        let msg = e.to_string();
+        assert!(
+            msg.contains("left unchanged") && msg.contains(RULES[0]),
+            "{msg}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), full);
     }
 
     /// Found by `fuzz/fuzz_targets/stignore.rs`: a `.stignore` with invalid

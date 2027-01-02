@@ -90,7 +90,7 @@ impl Track {
     }
 
     pub fn duration_secs(&self) -> Option<u64> {
-        (self.duration_ms > 0).then(|| (self.duration_ms + 500) / 1000)
+        (self.duration_ms > 0).then(|| self.duration_ms.saturating_add(500) / 1000)
     }
 }
 
@@ -380,7 +380,7 @@ fn tagged_info(file: &lofty::file::TaggedFile) -> TagInfo {
             .iter()
             .any(|t| t.pictures().iter().any(|p| limits::cover_ok(p.data())));
     }
-    info.duration_ms = file.properties().duration().as_millis() as u64;
+    info.duration_ms = u64::try_from(file.properties().duration().as_millis()).unwrap_or(u64::MAX);
     info
 }
 
@@ -732,51 +732,40 @@ fn scan_with_limit(
 
         walk(root, |dir, rel_dir, files| {
             let mut dir_cover: Option<(usize, String)> = None;
-            let mut audio: Vec<String> = Vec::new();
-            let near_limit = scheduled.saturating_add(files.len()) >= max_tracks;
-            if near_limit {
-                drain_and_reclaim(&mut scheduled);
-            }
-
-            for name in files {
-                if let Some(rank) = COVER_FILES
+            let mut audio = files;
+            audio.retain(|name| {
+                let Some(rank) = COVER_FILES
                     .iter()
-                    .position(|c| c.eq_ignore_ascii_case(&name))
-                {
-                    let fits = dir
-                        .metadata(&name)
-                        .is_ok_and(|m| m.kind == Kind::File && m.len <= MAX_COVER_BYTES);
-                    if fits && dir_cover.as_ref().is_none_or(|(r, _)| rank < *r) {
-                        format_rel(rel_dir, &name, &mut rel_buf);
-                        dir_cover = Some((rank, rel_buf.clone()));
-                    }
-                    continue;
+                    .position(|c| c.eq_ignore_ascii_case(name))
+                else {
+                    return has_audio_extension(name);
+                };
+                let fits = dir
+                    .metadata(name)
+                    .is_ok_and(|m| m.kind == Kind::File && m.len <= MAX_COVER_BYTES);
+                if fits && dir_cover.as_ref().is_none_or(|(r, _)| rank < *r) {
+                    format_rel(rel_dir, name, &mut rel_buf);
+                    dir_cover = Some((rank, rel_buf.clone()));
                 }
-                if !has_audio_extension(&name) {
-                    continue;
-                }
-                if near_limit {
-                    if scheduled + audio.len() >= max_tracks {
-                        left_out += 1;
-                        continue;
-                    }
-                    let Ok(meta) = dir.metadata(&name) else {
-                        continue;
-                    };
-                    if meta.kind != Kind::File {
-                        continue;
-                    }
-                }
-                audio.push(name);
-            }
-
+                false
+            });
             if audio.is_empty() {
                 return;
             }
             let dir_cover = dir_cover.map(|(_, rel)| rel);
+            let near_limit = scheduled.saturating_add(audio.len()) >= max_tracks;
+            if near_limit {
+                drain_and_reclaim(&mut scheduled);
+            }
 
-            if near_limit || workers == 1 || audio.len() <= 1 {
+            if near_limit || workers == 1 || audio.len() == 1 {
+                // At the limit, only successful reads consume places. An unreadable file
+                // must not crowd out a later track in this same directory.
                 for name in &audio {
+                    if scheduled >= max_tracks {
+                        left_out += 1;
+                        continue;
+                    }
                     if let Some(track) = scan_entry(
                         dir,
                         rel_dir,
@@ -1007,7 +996,7 @@ impl Library {
             }
             a.tracks.push(i);
             a.added = a.added.max(t.mtime);
-            a.duration_ms += t.duration_ms;
+            a.duration_ms = a.duration_ms.saturating_add(t.duration_ms);
             a.year = a.year.or(t.year);
         }
         for a in &mut albums {
@@ -1338,6 +1327,21 @@ mod tests {
         assert_eq!(t.cover, CoverSource::Embedded);
     }
 
+    /// Duration values come from untrusted tags; very large ones saturate
+    /// instead of overflowing when rounded or summed for an album.
+    #[test]
+    fn huge_durations_saturate() {
+        let info = || TagInfo {
+            duration_ms: u64::MAX,
+            ..Default::default()
+        };
+        let a = make_track("A/B/1.mp3", info(), None, (0, 0), 0);
+        assert_eq!(a.duration_secs(), Some(u64::MAX / 1000));
+        let b = make_track("A/B/2.mp3", info(), None, (0, 0), 0);
+        let lib = Library::new(vec![a, b]);
+        assert_eq!(lib.albums[0].duration_ms, u64::MAX);
+    }
+
     /// Review item 12: names with line breaks are not tracks, so they never
     /// reach a playlist line.
     #[test]
@@ -1460,6 +1464,32 @@ mod tests {
         }
         stop.store(true, Ordering::Relaxed);
         assert!(swapper.join().unwrap() > 100);
+    }
+
+    /// In a near-limit folder, an unreadable audio file must not use up one
+    /// of the remaining places and exclude a later readable track.
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn failed_opens_in_a_near_limit_folder_do_not_exclude_later_tracks() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("A");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("good1.mp3"), b"x").unwrap();
+        let unreadable = folder.join("bad.mp3");
+        fs::write(&unreadable, b"x").unwrap();
+        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+        fs::write(folder.join("good2.mp3"), b"x").unwrap();
+        let denied = fs::File::open(&unreadable).is_err();
+        let tracks = scan_with_limit(root, &HashMap::new(), 2);
+        let _ = fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o600));
+        let paths: Vec<&str> = tracks.iter().map(|t| t.path.as_str()).collect();
+        if denied {
+            assert_eq!(paths, vec!["A/good1.mp3", "A/good2.mp3"]);
+        } else {
+            assert_eq!(paths.len(), 2);
+        }
     }
 
     /// A 1500-level tree with two branches, scanned with an open-file

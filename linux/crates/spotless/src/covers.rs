@@ -71,11 +71,13 @@ type Key = (Source, u32, Shape);
 struct Job {
     key: Key,
     root: PathBuf,
+    generation: u64,
 }
 
 struct Done {
     key: Key,
     pixels: Vec<u8>,
+    generation: u64,
 }
 
 type Callback = Box<dyn FnOnce(&gdk::Texture)>;
@@ -91,6 +93,7 @@ pub struct Covers {
     cache_bytes: Cell<usize>,
     clock: Cell<u64>,
     pending: RefCell<HashMap<Key, Vec<Callback>>>,
+    generation: Cell<u64>,
     jobs: async_channel::Sender<Job>,
     /// Drawn on the CPU: covers come with their outline (see `Shape`).
     software: Cell<bool>,
@@ -240,6 +243,7 @@ impl Covers {
                             .send_blocking(Done {
                                 key: job.key,
                                 pixels,
+                                generation: job.generation,
                             })
                             .is_err()
                         {
@@ -256,6 +260,7 @@ impl Covers {
             cache_bytes: Cell::new(0),
             clock: Cell::new(0),
             pending: RefCell::new(HashMap::new()),
+            generation: Cell::new(0),
             jobs: jobs_tx,
             software: Cell::new(false),
             library: RefCell::new(None),
@@ -276,6 +281,8 @@ impl Covers {
         self.cache.borrow_mut().clear();
         self.alive.borrow_mut().clear();
         self.cache_bytes.set(0);
+        self.generation.set(self.generation.get() + 1);
+        self.refresh_pending();
     }
 
     /// Drops every cached cover (the stall walk's heap accounting).
@@ -313,9 +320,16 @@ impl Covers {
         self.alive.borrow_mut().retain(|k, _| keep(k));
         let bytes = self.cache.borrow().keys().map(key_bytes).sum();
         self.cache_bytes.set(bytes);
+        self.generation.set(self.generation.get() + 1);
+        self.refresh_pending();
     }
 
     fn finish(&self, done: Done) {
+        if done.generation != self.generation.get() {
+            // A cover decoded before a root or library change is not from
+            // the library now shown; a newer job was queued for its key.
+            return;
+        }
         let size = done.key.1 as usize;
         let (format, bpp) = match bytes_per_pixel(done.key.2) {
             3 => (gdk::MemoryFormat::R8g8b8, 3),
@@ -330,11 +344,27 @@ impl Covers {
         )
         .upcast();
         self.insert(done.key.clone(), texture.clone());
-        if let Some(cbs) = self.pending.borrow_mut().remove(&done.key) {
+        let cbs = self.pending.borrow_mut().remove(&done.key);
+        if let Some(cbs) = cbs {
             for cb in cbs {
                 cb(&texture);
             }
         }
+    }
+
+    /// Called exactly once per generation change. Keep the existing callbacks.
+    fn refresh_pending(&self) {
+        for key in self.pending.borrow().keys() {
+            self.enqueue(key.clone());
+        }
+    }
+
+    fn enqueue(&self, key: Key) {
+        let _ = self.jobs.send_blocking(Job {
+            key,
+            root: self.root.borrow().clone(),
+            generation: self.generation.get(),
+        });
     }
 
     fn insert(&self, key: Key, texture: gdk::Texture) {
@@ -366,11 +396,16 @@ impl Covers {
 
     /// Calls `cb` with the cover, immediately when cached.
     fn load(&self, key: Key, cb: impl FnOnce(&gdk::Texture) + 'static) {
-        if let Some((tex, used)) = self.cache.borrow_mut().get_mut(&key) {
-            let tick = self.clock.get() + 1;
-            self.clock.set(tick);
-            *used = tick;
-            let tex = tex.clone();
+        let cached = {
+            let mut cache = self.cache.borrow_mut();
+            cache.get_mut(&key).map(|(tex, used)| {
+                let tick = self.clock.get() + 1;
+                self.clock.set(tick);
+                *used = tick;
+                tex.clone()
+            })
+        };
+        if let Some(tex) = cached {
             cb(&tex);
             return;
         }
@@ -380,14 +415,14 @@ impl Covers {
             cb(&tex);
             return;
         }
-        let mut pending = self.pending.borrow_mut();
-        let first = !pending.contains_key(&key);
-        pending.entry(key.clone()).or_default().push(Box::new(cb));
+        let first = {
+            let mut pending = self.pending.borrow_mut();
+            let first = !pending.contains_key(&key);
+            pending.entry(key.clone()).or_default().push(Box::new(cb));
+            first
+        };
         if first {
-            let _ = self.jobs.send_blocking(Job {
-                key,
-                root: self.root.borrow().clone(),
-            });
+            self.enqueue(key);
         }
     }
 
@@ -485,6 +520,61 @@ mod tests {
         let round = cut_out(&rgb, size, Shape::Round);
         assert_eq!(alpha(&rounded, 0, 10), 255);
         assert_eq!(alpha(&round, 0, 10), 0);
+    }
+
+    #[test]
+    fn a_cover_decoded_before_a_library_change_is_dropped() {
+        let (jobs, rx) = async_channel::unbounded::<Job>();
+        let old_root = PathBuf::from("/old");
+        let new_root = PathBuf::from("/new");
+        let covers = Covers {
+            root: RefCell::new(old_root.clone()),
+            cache: RefCell::new(HashMap::new()),
+            alive: RefCell::new(HashMap::new()),
+            cache_bytes: Cell::new(0),
+            clock: Cell::new(0),
+            pending: RefCell::new(HashMap::new()),
+            generation: Cell::new(0),
+            jobs,
+            software: Cell::new(false),
+            library: RefCell::new(None),
+        };
+        let key = (Source::Placeholder("seed".into()), 4, Shape::Square);
+        let called = Rc::new(std::cell::Cell::new(false));
+        let callback_called = called.clone();
+        covers.load(key.clone(), move |_| callback_called.set(true));
+        let first = rx.try_recv().expect("first job");
+        assert_eq!(first.root, old_root);
+        let old_generation = first.generation;
+
+        covers.set_root(new_root.clone());
+        let requeued = rx.try_recv().expect("a job for the new root");
+        assert_eq!(requeued.root, new_root);
+        assert_ne!(requeued.generation, old_generation);
+
+        covers.finish(Done {
+            key: key.clone(),
+            pixels: vec![0; 4 * 4 * 4],
+            generation: old_generation,
+        });
+        assert!(!called.get(), "the old root's cover reached the image");
+        assert!(covers.cache.borrow().get(&key).is_none());
+        assert!(covers.pending.borrow().contains_key(&key));
+
+        let library = std::sync::Arc::new(Library::default());
+        covers.invalidate(&library);
+        let current = rx.try_recv().expect("a job for the changed library");
+        assert_ne!(current.generation, old_generation);
+        covers.finish(Done {
+            key: key.clone(),
+            pixels: vec![0; 4 * 4 * 4],
+            generation: old_generation,
+        });
+        assert!(
+            !called.get(),
+            "a stale cover replaced the library's new one"
+        );
+        assert!(covers.pending.borrow().contains_key(&key));
     }
 
     #[test]

@@ -85,7 +85,9 @@ impl State {
         self.last_beat = Some(Instant::now());
     }
 
-    fn beat(&mut self) {
+    /// Stop being the active downloader if the file now holds another
+    /// worker's fresh heartbeat. Returns whether this worker yielded.
+    fn yield_to_other(&mut self) -> bool {
         if let Some(other) = worker::read(&self.root)
             && self.blocks(&other)
         {
@@ -97,9 +99,16 @@ impl State {
             self.active = false;
             self.waiting_for = Some(other.device.to_string());
             self.lost.set(true);
-            return;
+            true
+        } else {
+            false
         }
-        self.write_beat();
+    }
+
+    fn beat(&mut self) {
+        if !self.yield_to_other() {
+            self.write_beat();
+        }
     }
 }
 
@@ -122,13 +131,16 @@ impl Leader {
             waiting_for: None,
             lost: Lost::default(),
         })));
-        let l = leader.clone();
+        let state = Arc::downgrade(&leader.0);
         thread::Builder::new()
             .name("heartbeat".into())
             .spawn(move || {
                 while !signals::stop_requested() {
                     signals::sleep(Duration::from_secs(5));
-                    l.tick();
+                    let Some(state) = state.upgrade() else {
+                        break;
+                    };
+                    Self(state).tick();
                 }
             })
             .expect("spawning the heartbeat thread");
@@ -137,12 +149,15 @@ impl Leader {
 
     fn tick(&self) {
         let mut s = self.lock();
-        if !signals::stop_requested()
-            && s.active
-            && s.last_beat
-                .is_none_or(|t| t.elapsed() >= HEARTBEAT_INTERVAL)
+        if signals::stop_requested() || !s.active {
+            return;
+        }
+        if s.last_beat
+            .is_none_or(|t| t.elapsed() >= HEARTBEAT_INTERVAL)
         {
             s.beat();
+        } else {
+            s.yield_to_other();
         }
     }
 
@@ -160,7 +175,7 @@ impl Leader {
     pub fn may_work(&self) -> bool {
         let mut s = self.lock();
         if s.active {
-            return true;
+            return !s.yield_to_other();
         }
         if let Some(other) = worker::read(&s.root)
             && s.blocks(&other)
@@ -256,6 +271,15 @@ mod tests {
         assert!(!leader.may_work());
     }
 
+    #[test]
+    fn dropping_the_last_leader_releases_its_heartbeat_state() {
+        let lib = tempfile::tempdir().unwrap();
+        let leader = Leader::new(lib.path(), "pc".into(), "machine-a".into());
+        let state = Arc::downgrade(&leader.0);
+        drop(leader);
+        assert!(state.upgrade().is_none());
+    }
+
     /// Review item 9: after `release` the heartbeat thread writes nothing.
     #[test]
     fn no_heartbeat_after_release() {
@@ -268,6 +292,35 @@ mod tests {
         leader.lock().last_beat = None;
         leader.tick();
         assert!(worker::read(root).is_none());
+    }
+
+    /// While active, another worker's fresh heartbeat in the file means this
+    /// worker must not process another request, even between heartbeat writes.
+    #[test]
+    fn active_worker_yields_to_a_fresh_heartbeat() {
+        let lib = tempfile::tempdir().unwrap();
+        let root = lib.path();
+        let leader = Leader::new(root, "pc".into(), "machine-a".into());
+        assert!(leader.may_work());
+        worker::write(root, &other("laptop", 1, spotless_core::now_rfc3339())).unwrap();
+        assert!(!leader.may_work());
+        assert!(leader.lost().get());
+        assert_eq!(worker::read(root).unwrap().device, "laptop");
+    }
+
+    /// The heartbeat thread notices a competing heartbeat on its next tick,
+    /// not only when the 60-second rewrite is due.
+    #[test]
+    fn heartbeat_thread_notices_another_worker_before_rewriting() {
+        let lib = tempfile::tempdir().unwrap();
+        let root = lib.path();
+        let leader = Leader::new(root, "pc".into(), "machine-a".into());
+        assert!(leader.may_work());
+        worker::write(root, &other("laptop", 1, spotless_core::now_rfc3339())).unwrap();
+        leader.tick();
+        assert!(leader.lost().get());
+        assert!(!leader.may_work());
+        assert_eq!(worker::read(root).unwrap().device, "laptop");
     }
 
     /// The lost flag was one process-wide static, so another leader taking

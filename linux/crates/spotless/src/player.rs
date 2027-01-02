@@ -1122,6 +1122,19 @@ impl Player {
     }
 }
 
+impl Drop for Player {
+    fn drop(&mut self) {
+        // The event thread waits on mpv until it is told to quit, and holds
+        // the last reference to the handle: without this, dropping a Player
+        // that was not explicitly shut down leaves the thread and mpv alive.
+        if let Some(mpv) = &self.mpv
+            && Arc::strong_count(mpv) > 1
+        {
+            mpv.quit();
+        }
+    }
+}
+
 fn sane_volume(v: f64) -> Option<f64> {
     v.is_finite().then(|| v.clamp(0.0, 100.0))
 }
@@ -1285,5 +1298,32 @@ mod tests {
         assert_eq!(st.upcoming().collect::<Vec<_>>(), vec![2, 3, 0, 1]);
         let st = state(&["a", "b"], 1, Repeat::Off);
         assert!(st.upcoming().next().is_none());
+    }
+
+    #[test]
+    fn dropping_a_player_quits_mpv() {
+        let ctx = glib::MainContext::new();
+        let _owner = ctx.acquire().expect("main context");
+        ctx.with_thread_default(|| {
+            let base =
+                std::env::temp_dir().join(format!("spotless-player-drop-{}", std::process::id()));
+            std::fs::create_dir_all(&base).unwrap();
+            let player = Player::new(base.clone());
+            let mpv = player.mpv.clone().expect("mpv");
+            assert!(Arc::strong_count(&mpv) >= 2);
+            drop(player);
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while Arc::strong_count(&mpv) > 1 && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(
+                Arc::strong_count(&mpv),
+                1,
+                "the mpv event thread is still waiting after its Player was dropped"
+            );
+            drop(mpv);
+            let _ = std::fs::remove_dir_all(&base);
+        })
+        .expect("thread default");
     }
 }

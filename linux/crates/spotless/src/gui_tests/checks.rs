@@ -17,7 +17,7 @@ use adw::prelude::*;
 use spotless_core::playlist::Playlist;
 use spotless_core::{LIKED_SONGS, PLAYLISTS_DIR};
 
-use super::{Scratch, on_gtk, open, pump, settle};
+use super::{Expect, Scratch, collect, leaked, on_gtk, open, pump, settle};
 use crate::app::{App, Route};
 use crate::store::wait_for;
 
@@ -174,7 +174,7 @@ fn a_reload_older_than_an_edit_keeps_the_edit_shown() {
         // Only this check's reload runs.
         app.store.stop_watching();
 
-        let (read, go) = app.store.start_paused_reload();
+        let (read, go, _reload) = app.store.start_paused_reload();
         read.recv().unwrap();
         let fresh = wait_for(|done| app.store.create_playlist("Fresh", done)).unwrap();
         pump(Duration::from_millis(200));
@@ -355,6 +355,85 @@ fn clearing_finished_requests_reads_off_the_main_loop() {
         drop(page);
         app.navigate(Route::Home);
         settle(&app);
+        drop(app);
+    });
+}
+
+#[test]
+#[ignore = "needs a display; run by scripts/gui-checks.sh"]
+fn an_older_status_read_does_not_overwrite_a_newer_one() {
+    on_gtk(|| {
+        let label = gtk::Label::new(None);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let generation = std::rc::Rc::new(std::cell::Cell::new(0));
+        let old = crate::ui::downloads::show_status(&label, generation.clone(), move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+            ("old status".to_owned(), false)
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while started_rx.try_recv().is_err() {
+            assert!(
+                Instant::now() < deadline,
+                "the old status read did not start"
+            );
+            pump(Duration::from_millis(5));
+        }
+        let next = crate::ui::downloads::show_status(&label, generation, || {
+            ("new status".to_owned(), false)
+        });
+        let ctx = gtk::glib::MainContext::default();
+        ctx.block_on(next).unwrap();
+        assert_eq!(label.text(), "new status");
+        release_tx.send(()).unwrap();
+        ctx.block_on(old).unwrap();
+        assert_eq!(label.text(), "new status");
+    });
+}
+
+#[test]
+#[ignore = "needs a display; run by scripts/gui-checks.sh"]
+fn closing_setup_while_checking_syncthing_frees_it() {
+    on_gtk(|| {
+        let dir = Scratch::new("setup-close-check");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let app = open(&dir.0);
+        settle(&app);
+
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        crate::ui::setup::gate_next_run(started_tx, release_rx);
+        crate::ui::setup::open(&app);
+        pump(Duration::from_millis(100));
+        let dialog = app.window.visible_dialog().expect("setup dialog");
+        let widget = dialog.clone().upcast::<gtk::Widget>();
+        let continue_btn = button(&widget, "Continue").expect("the library step's Continue");
+        continue_btn.emit_clicked();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while started_rx.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "the setup probe did not start");
+            pump(Duration::from_millis(5));
+        }
+        let mut seen = Vec::new();
+        collect(dialog.upcast_ref(), &mut seen);
+        dialog.force_close();
+        drop(continue_btn);
+        drop(widget);
+        drop(dialog);
+        pump(Duration::from_millis(400));
+        let left = leaked(&seen, Expect::AllFreed);
+
+        let _ = release_tx.send(());
+        pump(Duration::from_millis(200));
+        if !left.is_empty() {
+            let list: Vec<String> = left.iter().map(|(t, n)| format!("{n} {t}")).collect();
+            panic!(
+                "setup kept widgets alive after closing: {}",
+                list.join(", ")
+            );
+        }
         drop(app);
     });
 }

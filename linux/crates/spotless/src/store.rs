@@ -179,6 +179,8 @@ impl Store {
         self.generation.set(self.generation.get() + 1);
         self.scanning.set(false);
         self.rescan_again.set(false);
+        self.playlists_loading.set(false);
+        self.playlists_again.set(false);
         *self.bases.borrow_mut() = Bases::in_dir(&config::state_dir(), &root);
         *self.root.borrow_mut() = root;
         if let Some(id) = self.merge_retry.borrow_mut().take() {
@@ -238,16 +240,20 @@ impl Store {
 
     /// Tests: starts a reload whose thread, once it has read the files,
     /// waits to hand them over. Returns a receiver that gets a message
-    /// when the files are read and a sender that releases the reload.
+    /// when the files are read, a sender that releases them and the completion handle.
     #[cfg(test)]
     pub fn start_paused_reload(
         &self,
-    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    ) -> (
+        std::sync::mpsc::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+        glib::JoinHandle<()>,
+    ) {
         let (read_tx, read_rx) = std::sync::mpsc::channel();
         let (go_tx, go_rx) = std::sync::mpsc::channel();
         *self.reload_pause.borrow_mut() = Some((read_tx, go_rx));
-        self.reload_playlists();
-        (read_rx, go_tx)
+        let task = self.reload_playlists().expect("no other reload running");
+        (read_rx, go_tx, task)
     }
 
     /// Tests: stops watching the folder, so only the test starts reloads.
@@ -420,10 +426,10 @@ impl Store {
         *self.liked.borrow_mut() = liked;
     }
 
-    fn reload_playlists(&self) {
+    fn reload_playlists(&self) -> Option<glib::JoinHandle<()>> {
         if self.playlists_loading.replace(true) {
             self.playlists_again.set(true);
-            return;
+            return None;
         }
         let root = self.root();
         let known = PlaylistsRead {
@@ -449,11 +455,15 @@ impl Store {
             .expect("spawn playlist thread");
         let weak = self.me.clone();
         let (generation, writes) = (self.generation.get(), self.writes.get());
-        glib::spawn_future_local(async move {
+        Some(glib::spawn_future_local(async move {
             let read = rx.recv().await;
             let Some(store) = weak.upgrade() else { return };
+            // A new root owns its own in-flight read. Do not clear that read's flag.
+            if store.generation.get() != generation {
+                return;
+            }
             store.playlists_loading.set(false);
-            if store.generation.get() != generation || store.writes.get() != writes {
+            if store.writes.get() != writes {
                 store.reload_playlists();
                 return;
             }
@@ -471,7 +481,7 @@ impl Store {
             if store.playlists_again.replace(false) {
                 store.reload_playlists();
             }
-        });
+        }))
     }
 
     fn wrote(&self, names: &[&str]) {
@@ -1561,7 +1571,7 @@ mod tests {
             let (base, store, _) = playlist_lib("stale", &["A"]);
             // Only this test's reloads run.
             store.stop_watching();
-            let (read, go) = store.start_paused_reload();
+            let (read, go, _reload) = store.start_paused_reload();
             read.recv().unwrap();
             // The reload holds P with one entry and no playlist "New".
             wait_for(|done| store.add_to_playlist("P", &["B.opus".into()], done)).unwrap();
@@ -1578,6 +1588,48 @@ mod tests {
             assert!(store.has_playlist(&new), "the new playlist is still shown");
             drop(store);
             fs::remove_dir_all(&base).unwrap();
+        });
+    }
+
+    #[test]
+    fn switching_library_does_not_wait_for_the_old_playlists() {
+        on_own_context(|| {
+            let (old, store, _) = playlist_lib("root-switch", &["Old"]);
+            store.stop_watching();
+            let next = std::env::temp_dir().join(format!(
+                "spotless-pl-root-switch-next-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&next);
+            fs::create_dir_all(next.join(PLAYLISTS_DIR)).unwrap();
+            fs::write(
+                next.join(PLAYLISTS_DIR).join("Q.m3u8"),
+                "#EXTM3U\n../New.opus\n",
+            )
+            .unwrap();
+
+            let (read, go, _reload) = store.start_paused_reload();
+            read.recv().unwrap();
+            store.set_root(next.clone());
+            store.settle_for(Duration::from_secs(2));
+            assert!(
+                store.has_playlist("Q"),
+                "the new library's playlists waited for the old read"
+            );
+
+            go.send(()).unwrap();
+            // Let the abandoned read's result reach the main loop.
+            let ctx = glib::MainContext::ref_thread_default();
+            ctx.block_on(_reload).expect("old playlist read");
+            assert!(store.has_playlist("Q"));
+            assert!(
+                !store.has_playlist("P"),
+                "the abandoned read replaced the new library's playlists"
+            );
+            store.stop_watching();
+            drop(store);
+            let _ = fs::remove_dir_all(&old);
+            let _ = fs::remove_dir_all(&next);
         });
     }
 
