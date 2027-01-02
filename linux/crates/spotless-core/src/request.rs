@@ -5,7 +5,6 @@
 //! `status` directory, or a symlinked request or status file, is refused
 //! rather than followed.
 
-use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -261,8 +260,11 @@ impl Status {
     }
 
     pub fn add_warning(&mut self, warning: String) {
-        if self.warnings.len() < MAX_WARNINGS && !self.warnings.iter().any(|w| **w == *warning) {
-            self.warnings.push(Text::from_string(warning));
+        let warning = Text::from_string(warning);
+        if self.warnings.len() < MAX_WARNINGS
+            && !self.warnings.iter().any(|w| w.as_str() == warning.as_str())
+        {
+            self.warnings.push(warning);
         }
     }
 
@@ -448,12 +450,13 @@ fn orphan_status_ids(root: &Path) -> (Option<Dir>, Vec<(String, bool)>) {
         return (None, Vec::new());
     };
     let ids = ids_in(&dir);
-    let requests: HashSet<String> = request_ids(root).into_iter().collect();
+    let requests = open_dir(root, REQUESTS, false).ok();
     let newest_from = ids.len().saturating_sub(MAX_LISTED_REQUESTS);
     let orphans = ids
         .into_iter()
         .enumerate()
-        .filter(|(_, id)| !requests.contains(id))
+        // Match is_cancelled: only a regular request file keeps a status alive.
+        .filter(|(_, id)| !requests.as_ref().is_some_and(|d| d.is_file(&file_name(id))))
         .map(|(i, id)| (id, i >= newest_from))
         .collect();
     (Some(dir), orphans)
@@ -489,27 +492,41 @@ pub fn sweep(root: &Path) -> Sweep {
         {
             break;
         }
-        let state = match read_state_in(&dir, &id) {
-            Ok(state) => Some(state),
-            Err(_) if dir.is_file(&file_name(&id)) => None,
+        // Parse both the state and any unfinished status from the same snapshot.
+        // A temporary read failure is not a malformed file.
+        let bytes = match read_bytes(&dir, &id) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData && dir.is_file(&file_name(&id)) => {
+                Vec::new()
+            }
             Err(_) => continue,
         };
+        let state = serde_json::from_slice::<StateOnly>(&bytes)
+            .ok()
+            .map(|s| s.state);
         if !is_cancelled(root, &id) {
             continue;
         }
         match state {
-            Some(state) if !state.is_final() => {
-                let Ok(mut s) = read_status_in(&dir, &id) else {
-                    continue;
-                };
-                s.state = RequestState::Cancelled;
-                s.progress = None;
-                s.updated_at = Timestamp::from_string(crate::now_rfc3339());
-                match s.write(root) {
-                    Ok(()) => done.cancelled.push(id),
-                    Err(e) => done.errors.push((id, e.to_string())),
+            Some(state) if !state.is_final() => match parse_status(&bytes, &id) {
+                Ok(mut s) => {
+                    s.state = RequestState::Cancelled;
+                    s.progress = None;
+                    s.updated_at = Timestamp::from_string(crate::now_rfc3339());
+                    match s.write(root) {
+                        Ok(()) => done.cancelled.push(id),
+                        Err(e) => done.errors.push((id, e.to_string())),
+                    }
                 }
-            }
+                // Its `state` parses but the rest does not: an invalid
+                // status. Old ones are deleted like any other invalid file;
+                // newest ones stay until they fall out of the list.
+                Err(_) if !newest => match remove_status(root, &id) {
+                    Ok(()) => done.invalid += 1,
+                    Err(e) => done.errors.push((id, e.to_string())),
+                },
+                Err(_) => {}
+            },
             _ if !newest => match remove_status(root, &id) {
                 Ok(()) if state.is_some() => done.pruned += 1,
                 Ok(()) => done.invalid += 1,
@@ -676,6 +693,76 @@ mod tests {
         assert!(!outside.path().join(STATUS).exists());
     }
 
+    /// An orphaned status whose `state` parses (so it looks unfinished) but
+    /// whose rest is not a valid status must not stay forever: past the
+    /// newest 200 it is deleted like any other invalid orphan.
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn sweep_deletes_old_invalid_unfinished_statuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(status_dir(root)).unwrap();
+        let old = "1000-00000000";
+        fs::write(
+            status_path(root, old),
+            br#"{"version":1,"state":"downloading"}"#,
+        )
+        .unwrap();
+        for i in 1..=MAX_LISTED_REQUESTS {
+            let id = format!("{}-{:08x}", 1_000 + i, i);
+            fs::write(
+                status_path(root, &id),
+                br#"{"version":1,"input":"x","state":"done"}"#,
+            )
+            .unwrap();
+        }
+        let done = sweep(root);
+        assert_eq!(done.invalid, 1, "{done:?}");
+        assert!(!status_path(root, old).exists());
+
+        let newest = "5000-00000000";
+        fs::write(
+            status_path(root, newest),
+            br#"{"version":1,"state":"downloading"}"#,
+        )
+        .unwrap();
+        let done = sweep(root);
+        assert_eq!(done.invalid, 0, "{done:?}");
+        assert!(status_path(root, newest).exists());
+    }
+
+    /// `is_cancelled` treats a symlinked request file as gone; the status
+    /// sweeps must agree rather than holding its status forever.
+    #[test]
+    #[cfg_attr(miri, ignore = "file system")]
+    fn sweep_and_clear_ignore_symlinked_request_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("request.json");
+        fs::write(&target, b"{}").unwrap();
+        fs::create_dir_all(requests_dir(root)).unwrap();
+        symlink(&target, request_path(root, "x")).unwrap();
+
+        let req = request_with_id("x", "x");
+        Status::new(&req, RequestState::Downloading)
+            .write(root)
+            .unwrap();
+        assert!(is_cancelled(root, "x"));
+        let done = sweep(root);
+        assert_eq!(done.cancelled, ["x"]);
+        assert!(done.errors.is_empty());
+        assert_eq!(read_state(root, "x"), Some(RequestState::Cancelled));
+
+        symlink(&target, request_path(root, "y")).unwrap();
+        let req = request_with_id("y", "y");
+        Status::new(&req, RequestState::Done).write(root).unwrap();
+        assert_eq!(clear_finished(root), 2);
+        assert!(status_path(root, "x").symlink_metadata().is_err());
+        assert!(status_path(root, "y").symlink_metadata().is_err());
+        assert!(target.exists());
+    }
+
     #[test]
     #[cfg_attr(miri, ignore = "file system")]
     fn symlinked_request_files_are_reported_not_followed() {
@@ -710,6 +797,20 @@ mod tests {
         );
         assert!(bad.is_empty());
         assert_eq!(total, 3);
+    }
+
+    /// Duplicate warnings are dropped after the 1 KiB cut, so two long equal
+    /// warnings do not fill the list with copies of each other.
+    #[test]
+    #[cfg_attr(miri, ignore = "wall clock")]
+    fn long_warnings_are_deduplicated_after_cutting() {
+        let req = Request::new("x", None, false, "pc");
+        let mut s = Status::new(&req, RequestState::Queued);
+        let long = format!("{}x", "w".repeat(MAX_TEXT_BYTES));
+        s.add_warning(long.clone());
+        s.add_warning(long);
+        assert_eq!(s.warnings.len(), 1);
+        assert_eq!(s.warnings[0].len(), MAX_TEXT_BYTES);
     }
 
     #[test]

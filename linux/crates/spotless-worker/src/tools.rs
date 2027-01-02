@@ -26,6 +26,7 @@ use crate::log;
 const YTDLP_REFRESH: Duration = Duration::from_secs(24 * 3600);
 const DENO_REFRESH: Duration = Duration::from_secs(7 * 24 * 3600);
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(10 * 60);
+const STALE_DOWNLOAD: Duration = Duration::from_secs(3600);
 const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -141,9 +142,44 @@ struct Temp {
 
 impl Temp {
     fn new(dir: &Path) -> io::Result<(Self, File)> {
-        let path = dir.join(format!(".download-{:08x}", fastrand::u32(..)));
-        let file = File::options().write(true).create_new(true).open(&path)?;
-        Ok((Self { path, keep: false }, file))
+        for _ in 0..16 {
+            let path = dir.join(format!(".download-{:08x}", fastrand::u32(..)));
+            match File::options().write(true).create_new(true).open(&path) {
+                Ok(file) => return Ok((Self { path, keep: false }, file)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "could not create a temporary download file",
+        ))
+    }
+}
+
+fn cleanup_stale_downloads(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let Some(suffix) = name.to_str().and_then(|n| n.strip_prefix(".download-")) else {
+            continue;
+        };
+        if suffix.len() != 8 || !suffix.bytes().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let stale = e.metadata().is_ok_and(|m| {
+            m.is_file()
+                && m.modified().is_ok_and(|t| {
+                    SystemTime::now()
+                        .duration_since(t)
+                        .is_ok_and(|age| age >= STALE_DOWNLOAD)
+                })
+        });
+        if stale {
+            let _ = fs::remove_file(e.path());
+        }
     }
 }
 
@@ -178,8 +214,13 @@ fn install(temp: &mut Temp, dir: &Path, name: &str, version: &str) -> Result<Pat
     let target = dir.join(name);
     fs::rename(&temp.path, &target).map_err(|e| e.to_string())?;
     temp.keep = true;
-    spotless_core::atomic::write(&dir.join("version"), version.as_bytes())
-        .map_err(|e| e.to_string())?;
+    let version_file = dir.join("version");
+    if let Err(e) = spotless_core::atomic::write(&version_file, version.as_bytes()) {
+        log!(
+            "could not record the installed version in {}: {e}",
+            version_file.display()
+        );
+    }
     touch(dir);
     Ok(target)
 }
@@ -338,6 +379,7 @@ impl Tools {
                 )
             })?;
             let dir = private_dir(&dir).map_err(|e| e.to_string())?;
+            cleanup_stale_downloads(&dir);
             let tag = latest_tag(http, "yt-dlp/yt-dlp")?;
             let current = fs::read_to_string(dir.join("version")).unwrap_or_default();
             if have && current.trim() == tag {
@@ -382,6 +424,7 @@ impl Tools {
                 )
             })?;
             let dir = private_dir(&dir).map_err(|e| e.to_string())?;
+            cleanup_stale_downloads(&dir);
             let tag = latest_tag(http, "denoland/deno")?;
             let current = fs::read_to_string(dir.join("version")).unwrap_or_default();
             if have && current.trim() == tag {
@@ -416,6 +459,54 @@ impl Tools {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A crashed download's temporary file is removed once it is old, while
+    /// a fresh one (another worker downloading) and unrelated files stay.
+    #[test]
+    fn removes_stale_download_temps() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join(".download-deadbeef");
+        fs::write(&stale, b"partial").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(2 * 3600))
+            .unwrap();
+        let fresh = dir.path().join(".download-feedface");
+        fs::write(&fresh, b"partial").unwrap();
+        let other = dir.path().join(".download-notes");
+        fs::hard_link(&stale, &other).unwrap();
+        cleanup_stale_downloads(dir.path());
+        assert!(!stale.exists());
+        assert!(fresh.exists() && other.exists());
+    }
+
+    /// Once the verified binary is renamed into place, failing to record its
+    /// version must not report the installation as failed.
+    #[test]
+    fn an_install_keeps_the_binary_when_its_version_cannot_be_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("version")).unwrap();
+        let (mut temp, mut file) = Temp::new(dir.path()).unwrap();
+        file.write_all(b"binary").unwrap();
+        drop(file);
+        let path = install(&mut temp, dir.path(), "tool", "v1").unwrap();
+        assert!(is_executable(&path));
+        assert!(dir.path().join("version").is_dir());
+    }
+
+    /// A temporary file name already taken (a crashed download or another
+    /// worker's write) gets another name instead of failing the download.
+    #[test]
+    fn a_taken_temp_name_is_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        fastrand::seed(7);
+        let (first, _first_file) = Temp::new(dir.path()).unwrap();
+        fastrand::seed(7);
+        let (second, _second_file) = Temp::new(dir.path()).unwrap();
+        assert_ne!(first.path, second.path);
+    }
 
     #[test]
     fn finds_checksums() {

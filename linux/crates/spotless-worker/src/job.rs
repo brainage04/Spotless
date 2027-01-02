@@ -569,7 +569,7 @@ pub fn run_next(ctx: &mut Ctx, requests: Vec<Request>) -> bool {
         }
         match process(ctx, r) {
             Ok(()) => return true,
-            Err(e) => ctx.report(&id, &format!("not run: its status cannot be written: {e}")),
+            Err(e) => ctx.report(&id, &format!("not run: {e}")),
         }
     }
     false
@@ -584,17 +584,27 @@ pub fn process(ctx: &mut Ctx, req: Request) -> io::Result<()> {
 
 fn run(ctx: &mut Ctx, req: Request, ids: SourceIds) -> (SourceIds, io::Result<()>) {
     let id = req.id.clone();
-    let mut status = Status::new(&req, RequestState::Downloading);
-    status.progress = Some(0.0);
-    if let Err(e) = status.write(&ctx.root) {
-        return (ids, Err(e));
-    }
-    log!("[{id}] processing {:?}", req.input);
     let dir = ctx.run.jobs().join(&*id);
     let _ = fs::remove_dir_all(&dir);
     if let Err(e) = fs::create_dir_all(&dir) {
-        log!("[{id}] creating {}: {e}", dir.display());
+        return (
+            ids,
+            Err(io::Error::new(
+                e.kind(),
+                format!("creating {}: {e}", dir.display()),
+            )),
+        );
     }
+    let mut status = Status::new(&req, RequestState::Downloading);
+    status.progress = Some(0.0);
+    if let Err(e) = status.write(&ctx.root) {
+        let _ = fs::remove_dir_all(&dir);
+        return (
+            ids,
+            Err(io::Error::new(e.kind(), format!("writing its status: {e}"))),
+        );
+    }
+    log!("[{id}] processing {:?}", req.input);
     let too_long = req.input.was_cut();
     let tools = if too_long {
         Err("The request is too long (more than 8 KiB)".to_owned())
@@ -985,6 +995,26 @@ pub mod tests {
         assert!(retry_kept(&mut ctx).is_empty());
         assert!(!request_file.exists());
         assert!(ctx.kept.ids().is_empty());
+    }
+
+    /// A scratch directory that cannot be created leaves the request and
+    /// its status alone for a later poll instead of running it and failing
+    /// it permanently.
+    #[test]
+    fn an_uncreatable_job_directory_leaves_the_request_for_later() {
+        let lib = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx(lib.path(), work.path());
+        fs::write(ctx.run.jobs(), b"not a directory").unwrap();
+        let req = Request::new(&"q".repeat(9 * 1024), None, false, "t");
+        let id = req.id.to_string();
+        let requests = request::requests_dir(lib.path());
+        fs::create_dir_all(&requests).unwrap();
+        let request_file = requests.join(format!("{id}.json"));
+        fs::write(&request_file, b"{}").unwrap();
+        assert!(process(&mut ctx, req).is_err());
+        assert!(request_file.exists());
+        assert!(request::read_status(lib.path(), &id).is_none());
     }
 
     /// R5-Opus-2: a request whose status path cannot be written (a

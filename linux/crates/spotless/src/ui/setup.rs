@@ -16,6 +16,26 @@ struct Setup {
     sync_body: gtk::Box,
     endpoint: RefCell<Option<Endpoint>>,
     busy: Cell<bool>,
+    closed: Cell<bool>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static RUN_GATE: RefCell<
+        Option<(
+            std::sync::mpsc::Sender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+    > = const { RefCell::new(None) };
+}
+
+/// Hold the next probe without contacting a real Syncthing instance.
+#[cfg(test)]
+pub(crate) fn gate_next_run(
+    started: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+) {
+    RUN_GATE.with(|g| *g.borrow_mut() = Some((started, release)));
 }
 
 pub fn open(app: &Rc<App>) {
@@ -35,12 +55,17 @@ pub fn open(app: &Rc<App>) {
         sync_body: gtk::Box::new(gtk::Orientation::Vertical, 18),
         endpoint: RefCell::new(None),
         busy: Cell::new(false),
+        closed: Cell::new(false),
     });
     nav.add(&s.library_page());
     // SAFETY: never read back; the value only lives as long as the dialog.
+    let weak_s = Rc::downgrade(&s);
     unsafe { dialog.set_data("tm-setup", s) };
     let a = app.clone();
     dialog.connect_closed(move |_| {
+        if let Some(s) = weak_s.upgrade() {
+            s.closed.set(true);
+        }
         if !a.config.borrow().setup_done {
             let mut c = a.config.borrow_mut();
             c.setup_done = true;
@@ -280,9 +305,19 @@ impl Setup {
 
     fn probe(self: &Rc<Self>) {
         let manual = self.endpoint.borrow().clone();
+        #[cfg(test)]
+        let gate = RUN_GATE.with(|g| g.borrow_mut().take());
         self.run(
             "Looking for Syncthing…",
-            move || syncthing::probe(manual),
+            move || {
+                #[cfg(test)]
+                if let Some((started, release)) = gate {
+                    let _ = started.send(());
+                    let _ = release.recv();
+                    return Probe::NotInstalled;
+                }
+                syncthing::probe(manual)
+            },
             |s, probe| s.show_probe(probe),
         );
     }
@@ -302,9 +337,13 @@ impl Setup {
         row.append(&spinner);
         row.append(&dim_text(what));
         self.sync_body.append(&row);
-        let s = self.clone();
+        let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(work).await;
+            let Some(s) = weak.upgrade() else { return };
+            if s.closed.get() {
+                return;
+            }
             s.busy.set(false);
             match result {
                 Ok(v) => done(&s, v),

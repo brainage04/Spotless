@@ -14,7 +14,7 @@ use crate::ui::widgets::{self, label, plural, section_title};
 
 thread_local! {
     static LIST: RefCell<Weak<ListState>> = const { RefCell::new(Weak::new()) };
-    static STATUS: RefCell<Vec<(Weak<App>, glib::WeakRef<gtk::Label>)>> = const { RefCell::new(Vec::new()) };
+    static STATUS: RefCell<Vec<StatusLabel>> = const { RefCell::new(Vec::new()) };
     static STATUS_TIMER: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -40,25 +40,45 @@ pub fn refresh_if_shown() {
 
 // ---- who downloads ---------------------------------------------------------
 
-/// Shows who downloads in `l`. Reading `worker.json` (up to 1 MiB, written
-/// by another device) runs on a thread.
-fn apply_status(app: &App, l: &gtk::Label) {
-    let (root, state) = (app.store.root(), app.downloader.state());
+struct StatusLabel {
+    app: Weak<App>,
+    label: glib::WeakRef<gtk::Label>,
+    generation: Rc<Cell<u64>>,
+}
+
+impl StatusLabel {
+    fn refresh(&self, app: &App, label: &gtk::Label) {
+        let (root, state) = (app.store.root(), app.downloader.state());
+        show_status(label, self.generation.clone(), move || {
+            downloader::summary(&root, &state)
+        });
+    }
+}
+
+/// Only the latest read of worker.json may update this label.
+pub(crate) fn show_status(
+    l: &gtk::Label,
+    current: Rc<Cell<u64>>,
+    work: impl FnOnce() -> (String, bool) + Send + 'static,
+) -> glib::JoinHandle<()> {
+    let generation = current.get() + 1;
+    current.set(generation);
     let weak = l.downgrade();
     glib::spawn_future_local(async move {
-        let Ok((text, error)) =
-            gio::spawn_blocking(move || downloader::summary(&root, &state)).await
-        else {
+        let Ok((text, error)) = gio::spawn_blocking(work).await else {
             return;
         };
         let Some(l) = weak.upgrade() else { return };
+        if current.get() != generation {
+            return;
+        }
         l.set_text(&text);
         if error {
             l.add_css_class("tm-error")
         } else {
             l.remove_css_class("tm-error")
         }
-    });
+    })
 }
 
 pub fn status_label(app: &Rc<App>) -> gtk::Label {
@@ -68,8 +88,13 @@ pub fn status_label(app: &Rc<App>) -> gtk::Label {
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .css_classes(["dim", "tm-downloader-status"])
         .build();
-    apply_status(app, &l);
-    STATUS.with(|s| s.borrow_mut().push((Rc::downgrade(app), l.downgrade())));
+    let status = StatusLabel {
+        app: Rc::downgrade(app),
+        label: l.downgrade(),
+        generation: Rc::default(),
+    };
+    status.refresh(app, &l);
+    STATUS.with(|s| s.borrow_mut().push(status));
     if !STATUS_TIMER.with(|t| t.replace(true)) {
         glib::timeout_add_seconds_local(5, || {
             refresh_status();
@@ -84,16 +109,18 @@ pub fn status_label(app: &Rc<App>) -> gtk::Label {
 }
 
 pub fn refresh_status() {
-    let live: Vec<(Rc<App>, gtk::Label)> = STATUS.with(|s| {
-        let mut v = s.borrow_mut();
-        v.retain(|(a, l)| a.strong_count() > 0 && l.upgrade().is_some_and(|l| l.root().is_some()));
-        v.iter()
-            .filter_map(|(a, l)| Some((a.upgrade()?, l.upgrade()?)))
-            .collect()
+    STATUS.with(|s| {
+        s.borrow_mut().retain(|status| {
+            let (Some(app), Some(label)) = (status.app.upgrade(), status.label.upgrade()) else {
+                return false;
+            };
+            if label.root().is_none() {
+                return false;
+            }
+            status.refresh(&app, &label);
+            true
+        });
     });
-    for (app, l) in live {
-        apply_status(&app, &l);
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +242,9 @@ fn load_rows(root: &std::path::Path) -> (Vec<Row>, usize) {
 
 impl ListState {
     fn render(self: &Rc<Self>) {
+        if self.closed.get() {
+            return;
+        }
         if self.loading.replace(true) {
             self.again.set(true);
             return;
@@ -237,7 +267,7 @@ impl ListState {
             if let (Ok((rows, total)), Some(app)) = (loaded, state.app.upgrade()) {
                 state.show(&app, rows, total);
             }
-            if state.again.replace(false) {
+            if state.again.replace(false) && !state.closed.get() {
                 state.render();
             }
         });
@@ -868,7 +898,11 @@ pub fn page(app: &Rc<App>) -> Page {
                 return;
             }
             let sel = dropdown.selected() as usize;
-            let playlist = (sel > 0).then(|| choices[sel].clone());
+            let playlist = if sel > 0 {
+                choices.get(sel).cloned()
+            } else {
+                None
+            };
             let as_playlists = switch.is_active() && playlist.is_none();
             let device = config::device_name();
             let root = a.store.root();

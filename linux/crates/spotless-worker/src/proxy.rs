@@ -1,5 +1,6 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -15,6 +16,8 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 type Checker = dyn Fn(&str, u16) -> Result<Vec<SocketAddr>, String> + Send + Sync;
 
 pub struct Proxy {
+    listener: TcpListener,
+    acceptor: Option<thread::JoinHandle<()>>,
     port: u16,
     user: String,
     password: String,
@@ -57,6 +60,27 @@ fn base64(input: &[u8]) -> String {
     out
 }
 
+// Moving the slot into the closure returns it even if spawn fails or the handler unwinds.
+struct Slot(Arc<Shared>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Drop for Proxy {
+    fn drop(&mut self) {
+        // Linux wakes an outstanding accept with EINVAL when the listener is shut down.
+        // SAFETY: the listener owns this descriptor throughout the call.
+        if unsafe { libc::shutdown(self.listener.as_raw_fd(), libc::SHUT_RDWR) } == 0
+            && let Some(acceptor) = self.acceptor.take()
+        {
+            let _ = acceptor.join();
+        }
+    }
+}
+
 impl Proxy {
     pub fn start() -> io::Result<Self> {
         Self::start_with(Box::new(netguard::resolve_checked))
@@ -74,30 +98,41 @@ impl Proxy {
             active: AtomicUsize::new(0),
             refusals: refusals.clone(),
         });
-        thread::Builder::new()
+        let incoming = listener.try_clone()?;
+        let acceptor = thread::Builder::new()
             .name("egress-proxy".into())
             .spawn(move || {
-                for stream in listener.incoming() {
-                    let Ok(stream) = stream else { continue };
+                for stream in incoming.incoming() {
+                    let stream = match stream {
+                        Ok(stream) => stream,
+                        Err(e) if e.kind() == io::ErrorKind::InvalidInput => break,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(e) => {
+                            log!("proxy: accept failed: {e}");
+                            thread::sleep(Duration::from_millis(100));
+                            continue;
+                        }
+                    };
                     if shared.active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                         shared.active.fetch_sub(1, Ordering::SeqCst);
                         let _ = respond(&stream, 503, "Too many connections");
                         continue;
                     }
-                    let shared = shared.clone();
+                    let slot = Slot(shared.clone());
                     let spawned =
                         thread::Builder::new()
                             .name("egress-conn".into())
                             .spawn(move || {
-                                let _ = handle(stream, &shared);
-                                shared.active.fetch_sub(1, Ordering::SeqCst);
+                                let _ = handle(stream, &slot.0);
                             });
-                    if spawned.is_err() {
-                        log!("proxy: could not start a connection thread");
+                    if let Err(e) = spawned {
+                        log!("proxy: could not start a connection thread: {e}");
                     }
                 }
             })?;
         Ok(Self {
+            listener,
+            acceptor: Some(acceptor),
             port,
             user,
             password,
@@ -764,6 +799,21 @@ mod tests {
         // Closed about 1 s after the last byte.
         assert!(started.elapsed() < Duration::from_secs(5));
         t.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn dropping_the_proxy_releases_the_accept_loop_and_listener() {
+        let captured = Arc::new(());
+        let weak = Arc::downgrade(&captured);
+        let proxy = Proxy::start_with(Box::new(move |_, _| {
+            let _keep = &captured;
+            Ok(Vec::new())
+        }))
+        .unwrap();
+        let addr = proxy.listener.local_addr().unwrap();
+        drop(proxy);
+        assert!(weak.upgrade().is_none());
+        let _reopened = TcpListener::bind(addr).unwrap();
     }
 
     #[test]
