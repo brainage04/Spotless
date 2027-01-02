@@ -18,7 +18,7 @@ out=$(mkdir -p "${1:-dist}" && cd "${1:-dist}" && pwd)
 bin_tarball=${2:+$(cd "$(dirname "$2")" && pwd)/$(basename "$2")}
 version=${SPOTLESS_VERSION:-$(spotless_version)}
 
-pacman -Syu --noconfirm --needed base-devel cargo gtk4 libadwaita mpv ffmpeg hicolor-icon-theme
+pacman -Syu --noconfirm --needed base-devel cargo gcc-libs gtk4 libadwaita mpv ffmpeg hicolor-icon-theme
 id builder >/dev/null 2>&1 || useradd -m builder
 work=$(mktemp -d)
 chown builder "$work"
